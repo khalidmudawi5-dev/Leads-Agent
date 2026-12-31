@@ -9,6 +9,7 @@ const S = {
   chatterFilter: "all", seenChatter: { key: null, ids: new Set() },
 };
 const ICON = {
+  quote: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>',
   wa: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.4.8 3.2.6.5-.1 1.5-.6 1.8-1.2.2-.6.2-1.1.1-1.2l-.5-.2z"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>',
   note: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16v12H8l-4 4z"/><path d="M8 9h8M8 12h5"/></svg>',
@@ -90,6 +91,7 @@ Shortcuts.register([
   { code: "KeyS", label: "S", title: "تخطي مؤقتًا", group: "العميل الحالي", when: () => !!S.lead && !S.manual, run: () => askSkip(S.lead.fingerprint) },
   { code: "KeyA", label: "A", title: "إضافة العميل غير الموجود إلى Odoo", group: "العميل الحالي", when: () => !!S.lead && !S.manual && !!$("#btn-create"), run: () => clickIf("#btn-create") },
   { code: "KeyW", label: "W", title: "رسالة واتساب للعميل", group: "العميل الحالي", when: () => !!S.lead && !S.manual && !resultOpen(), run: () => clickIf("#btn-wa") },
+  { code: "KeyQ", label: "Q", title: "إرسال عرض السعر", group: "العميل الحالي", when: () => !!S.lead && !S.manual && !resultOpen(), run: () => clickIf("#btn-quote") },
   { code: "KeyP", label: "P", title: "نسخ رقم الجوال", group: "العميل الحالي", when: hasLead, run: copyPhone },
   { code: "KeyN", label: "N", title: "العميل التالي (بعد الحفظ)", group: "العميل الحالي", when: nextVisible, run: goNext },
   { code: "KeyR", label: "R", shift: true, title: "تحديث القائمة من Google Sheet", group: "عام", run: () => $("#btn-refresh-queue").click() },
@@ -486,6 +488,242 @@ async function sendWhatsApp(lead, btn) {
   });
 }
 
+// ------------------------------------------------------------------ Quotation (عرض السعر – same as DS)
+const QF_ICONS = {
+  finger: '<svg viewBox="0 0 24 24"><path d="M12 11c0 3.5-1 6.5-2.5 9"/><path d="M8.5 5.5A6 6 0 0 1 18 10c0 2-.2 4-.7 6"/><path d="M6 8.5A6 6 0 0 0 6 10c0 2.5-.5 4.5-1.5 6"/><path d="M15 11c0 3-.5 6-1.5 9"/><path d="M9 11a3 3 0 0 1 6 0"/></svg>',
+  face: '<svg viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2"/><path d="M16 4h2a2 2 0 0 1 2 2v2"/><path d="M20 16v2a2 2 0 0 1-2 2h-2"/><path d="M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M9 10h.01"/><path d="M15 10h.01"/><path d="M9.5 15a3.5 3.5 0 0 0 5 0"/></svg>',
+  voice: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>',
+};
+const qNum = (el) => { const n = parseFloat(String((el && el.value) || "").replace(/,/g, "").replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d))); return isNaN(n) ? 0 : n; };
+const qFmt = (n) => { const r = Math.round(n * 100) / 100; return r.toLocaleString("en-US", { minimumFractionDigits: r % 1 ? 2 : 0, maximumFractionDigits: 2 }); };
+const qMonths = (n) => n === 1 ? "شهر واحد" : n === 2 ? "شهران" : (n >= 3 && n <= 10 ? n + " أشهر" : n + " شهرًا");
+const qDuration = (annual, n) => { n = Math.max(1, n); return annual ? (n === 1 ? "سنة واحدة" : n === 2 ? "سنتان" : n <= 10 ? n + " سنوات" : n + " سنة")
+  : (n === 1 ? "شهر واحد" : n === 2 ? "شهران" : n <= 10 ? n + " أشهر" : n + " شهرًا"); };
+
+async function askQuote(lead) {
+  let o;
+  try { o = await api("GET", `/api/lead/${lead.fingerprint}/quote`); } catch (e) { toast(e.message, "error"); return; }
+  const d = o.defaults, nums = o.numbers || [];
+  const keys = { whatsapp: uuid(), email: uuid() };  // one save per channel; a double click replays the same key
+  const seg = (name, items, cur) => `<div class="qf-seg" role="radiogroup">${items.map(([v, l]) =>
+    `<label><input type="radio" name="${name}" value="${v}" ${String(cur) === String(v) ? "checked" : ""}>${l}</label>`).join("")}</div>`;
+  const opt = (name, ic, title, sub, on, fixed) => `<label class="qf-opt"><input type="checkbox" ${fixed ? "checked disabled" : `id="q-${name}" ${on ? "checked" : ""}`}>
+    <span class="ic">${QF_ICONS[ic]}</span><span><b>${title}</b><span>${sub}</span></span><span class="chk"></span></label>`;
+  const html = `
+    ${o.dry_run ? '<div class="alert warn">Dry Run مفعّل: سيفتح واتساب / البريد، لكن نتيجة «تم إرسال عرض السعر» لن تُكتب في Odoo أو Google Sheet.</div>' : ""}
+    ${o.company_missing.length ? `<div class="alert info">بيانات منشأتكم في ملف العرض ناقصة (${esc(o.company_missing.join("، "))}). أكملها من: الإعدادات ← عرض السعر.</div>` : ""}
+    <div class="qf-layout">
+    <form id="quoteForm" autocomplete="off" onsubmit="return false">
+      <section class="qf-panel"><h3>العميل</h3>
+        <div class="qf-grid">
+          <label class="field span2"><span>اسم المنشأة *</span><input type="text" id="q-company" value="${esc(d.company_name)}" required></label>
+          <label class="field"><span>جهة الاتصال (عناية)</span><input type="text" id="q-contact" value="${esc(d.contact_name)}"></label>
+          <label class="field"><span>صالح حتى</span><input type="date" id="q-valid" value="${esc(d.valid_until)}"></label>
+          <label class="field"><span>البريد الإلكتروني</span><input type="text" inputmode="email" id="q-email" class="ltr" value="${esc(d.email)}"></label>
+          <label class="field"><span>الجوال (واتساب)</span><input type="text" id="q-mobile" class="ltr" inputmode="tel" value="${esc(d.mobile)}" placeholder="05xxxxxxxx"></label>
+          <label class="field span2"><span>الباقة</span><select id="q-package">${o.packages.map((p) => `<option ${p === d.package_name ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>
+            <span class="qf-hint">الشهرية والسنوية تضبط نوع الاشتراك تلقائيًا.</span></label>
+        </div>
+        ${nums.length > 1 ? `<div class="row" style="gap:6px;margin-top:8px">${nums.map((n, i) => `<button type="button" class="btn sm ${i === 0 ? "primary" : ""}" data-qnum="${i}">${esc(n.label)}: <span class="ltr">${esc(n.raw)}</span></button>`).join("")}</div>` : ""}
+      </section>
+      <section class="qf-panel"><h3>التحقق من الهوية</h3>
+        <p class="qf-hint">اختر التقنيات المشمولة في العرض — تظهر في ملف PDF كمشمولة / غير مشمولة.</p>
+        <div class="qf-options">${opt("finger", "finger", "بصمة الإصبع", "أساسية في كل عرض", true, true)}${opt("face", "face", "بصمة الوجه", "التعرّف على الوجه عند التسجيل", d.face)}${opt("voice", "voice", "بصمة الصوت", "التحقق من الهوية ببصمة الصوت", d.voice)}</div>
+      </section>
+      <section class="qf-panel"><h3>الاشتراك والتسعير</h3>
+        ${seg("q-cycle", Object.entries(o.billing_cycles), d.billing_cycle)}
+        <div class="qf-grid" style="margin-top:12px">
+          <label class="field"><span>عدد الموظفين *</span><input type="number" min="1" id="q-emp" value="${d.employee_count}"></label>
+          <label class="field"><span>عدد المستخدمين</span><input type="number" min="0" id="q-users" value="${d.users_count}"></label>
+          <label class="field"><span id="q-period-label">عدد السنوات</span><input type="number" min="1" max="120" id="q-periods" value="${d.period_count}"></label>
+          <label class="field"><span>شهور إضافية مجانًا (عرض)</span><input type="number" min="0" max="60" id="q-bonus" value="${d.bonus_months}"></label>
+          <div class="qf-vatmode span4"><span class="qf-vatmode-q">سعر الموظف اللي بتدخله:</span>
+            ${seg("q-inc", [["1", "شامل الضريبة"], ["0", 'قبل الضريبة <small>(تُضاف <span class="vat-r">15</span>%)</small>']], d.prices_include_vat ? "1" : "0")}</div>
+          <label class="field"><span id="q-price-label">سعر الموظف سنويًا (ر.س)</span><input type="number" step="0.01" min="0" id="q-price" value="${d.price_per_employee}"></label>
+          <label class="field"><span>نسبة الضريبة %</span><input type="number" step="0.01" min="0" max="100" id="q-vat" value="${d.vat_rate}"></label>
+          <label class="field span2 qf-total-field" id="q-total-wrap"><span>الإجمالي شامل الضريبة (ر.س)</span>
+            <input type="number" step="0.01" min="0" id="q-total"><button type="button" class="reset" id="q-total-reset">حساب تلقائي</button></label>
+        </div>
+        <p class="qf-hint">يُحسب الإجمالي تلقائيًا من (عدد الموظفين × سعر الموظف × المدة). ولو عدّلت الإجمالي يدويًا، يُعاد حساب سعر الموظف تلقائيًا.</p>
+        <label class="field"><span>ملاحظة تظهر في العرض (اختياري)</span><textarea id="q-notes" rows="2" placeholder="مثال: السعر يشمل التدريب والتهيئة الأولية.">${esc(d.notes)}</textarea></label>
+      </section>
+    </form>
+    <aside class="qf-side">
+      <div class="qf-sum">
+        <div class="qf-sum-head"><div class="row between"><small>الإجمالي شامل الضريبة</small><span class="qf-badge" id="s-duration">—</span></div>
+          <div class="big"><span id="s-total" class="ltr">0</span><span>ر.س</span></div></div>
+        <details class="qf-sum-more" open><summary>تفاصيل الحساب</summary>
+          <div class="qf-mode-note" id="s-mode">—</div>
+          <div class="qf-sum-row"><span>سعر الموظف قبل الضريبة</span><b id="s-price-ex">0</b></div>
+          <div class="qf-sum-row"><span>سعر الموظف شامل الضريبة</span><b id="s-price-inc">0</b></div>
+          <div class="qf-sum-row"><span>عدد الموظفين × المدة</span><b id="s-units">0</b></div>
+          <div class="qf-calc">
+            <div><span>المبلغ قبل الضريبة</span><b id="s-sub">0</b></div>
+            <div class="plus"><span>+ ضريبة القيمة المضافة (<span class="vat-r">15</span>%)</span><b id="s-vat">0</b></div>
+            <div class="eq"><span>= الإجمالي شامل الضريبة</span><b id="s-total2">0</b></div>
+          </div></details>
+        <div class="qf-sum-actions"><button type="button" class="btn" id="q-preview">${ICON.open} معاينة / حفظ PDF</button></div>
+      </div>
+      <div class="qf-sum qf-send">
+        <div class="qf-send-h">الإرسال</div>
+        <label class="field"><span>نص الرسالة (يتحدث مع الحسبة، ويمكنك تعديله)</span><textarea id="q-message" rows="8"></textarea></label>
+        <div class="qf-hint">واتساب والبريد يفتحان والرسالة جاهزة. أرفق ملف PDF بنفسك بعد حفظه من «معاينة».</div>
+        <div class="row" style="gap:8px;margin-top:10px">
+          <button type="button" class="btn wa" id="q-send-wa">${ICON.wa} إرسال واتساب</button>
+          <button type="button" class="btn primary" id="q-send-email">${ICON.email} إرسال بالإيميل</button>
+        </div>
+        <div class="qf-hint" style="margin-top:8px">بعد الإرسال تُحفظ النتيجة «تم إرسال عرض السعر» تلقائيًا في Odoo وGoogle Sheet.</div>
+        <div id="q-msg"></div>
+      </div>
+    </aside></div>`;
+  Modal.open({ title: "إرسال عرض السعر", wide: true, html, buttons: [{ label: "إغلاق" }], onOpen: (m) => bindQuote(m, lead, o, keys) });
+}
+
+function bindQuote(m, lead, o, keys) {
+  const g = (id) => $("#" + id, m);
+  const emp = g("q-emp"), periods = g("q-periods"), bonus = g("q-bonus"), price = g("q-price"), vat = g("q-vat"), total = g("q-total");
+  const radio = (name) => (($(`input[name="${name}"]:checked`, m) || {}).value);
+  const annual = () => (radio("q-cycle") || "annual") === "annual";
+  const incOn = () => (radio("q-inc") || "1") === "1";
+  let mode = o.defaults.total_mode || "auto";
+  let msgEdited = false;
+
+  function labels() {
+    g("q-period-label").textContent = annual() ? "عدد السنوات" : "عدد الأشهر";
+    g("q-price-label").textContent = (annual() ? "سعر الموظف سنويًا" : "سعر الموظف شهريًا") + (incOn() ? " — شامل الضريبة" : " — قبل الضريبة") + " (ر.س)";
+  }
+  // Same calculation as DS quote_form.html (the server recomputes it when sending).
+  function calc(fromTotal) {
+    const units = Math.max(1, qNum(emp)) * Math.max(1, qNum(periods));
+    const rate = qNum(vat) / 100, inc = incOn();
+    let t, sub;
+    if (mode === "manual") {
+      t = qNum(total); sub = rate ? t / (1 + rate) : t;
+      if (fromTotal) price.value = (Math.round(((inc ? t : sub) / units) * 100) / 100).toFixed(2).replace(/\.00$/, "");
+    } else {
+      const gross = units * qNum(price);
+      if (inc) { t = gross; sub = rate ? t / (1 + rate) : t; } else { sub = gross; t = sub * (1 + rate); }
+      total.value = (Math.round(t * 100) / 100).toString();
+    }
+    const yrs = annual(), n = Math.max(1, qNum(periods));
+    const baseMonths = yrs ? n * 12 : n, b = Math.max(0, Math.floor(qNum(bonus)));
+    const prev = g("s-total").textContent;
+    g("s-total").textContent = qFmt(t);
+    if (prev !== "0" && prev !== qFmt(t)) { const el = g("s-total"); el.classList.remove("qf-flash"); void el.offsetWidth; el.classList.add("qf-flash"); }
+    g("s-sub").textContent = qFmt(sub) + " ر.س";
+    g("s-vat").textContent = qFmt(t - sub) + " ر.س";
+    g("s-total2").textContent = qFmt(t) + " ر.س";
+    const per = yrs ? " / سنة" : " / شهر", p = qNum(price), pct = qFmt(qNum(vat));
+    const pEx = inc ? (rate ? p / (1 + rate) : p) : p, pInc = inc ? p : p * (1 + rate);
+    g("s-price-ex").textContent = qFmt(pEx) + " ر.س" + per;
+    g("s-price-inc").textContent = qFmt(pInc) + " ر.س" + per;
+    g("s-units").textContent = qFmt(Math.max(1, qNum(emp))) + " موظف × " + (yrs ? (n === 1 ? "سنة" : qFmt(n) + " سنوات") : (n === 1 ? "شهر" : qFmt(n) + " أشهر"));
+    $$(".vat-r", m).forEach((x) => { x.textContent = pct; });
+    const note = g("s-mode");
+    if (mode === "manual") { note.className = "qf-mode-note"; note.textContent = "الإجمالي مُدخل يدويًا، وسعر الموظف محسوب منه تلقائيًا."; }
+    else if (inc) { note.className = "qf-mode-note"; note.textContent = "السعر المُدخل شامل الضريبة: الضريبة (" + pct + "%) محسوبة من داخله، والإجمالي = عدد الموظفين × السعر."; }
+    else { note.className = "qf-mode-note ex"; note.textContent = "السعر المُدخل قبل الضريبة: تُضاف ضريبة " + pct + "% فوقه، فيصبح سعر الموظف " + qFmt(pInc) + " ر.س."; }
+    g("s-duration").textContent = (yrs ? "سنوي" : "شهري") + " • " + qMonths(baseMonths) + (b ? " + " + qMonths(b) + " مجانًا" : "");
+    g("q-total-wrap").classList.toggle("manual", mode === "manual");
+    if (!msgEdited) g("q-message").value = shareText(t);
+  }
+  // Same text as DS _quote_share_text (+ employees and duration).
+  function shareText(t) {
+    const greet = g("q-contact").value.trim() || g("q-company").value.trim();
+    const n = Math.max(1, qNum(periods)), b = Math.max(0, Math.floor(qNum(bonus)));
+    return [`السلام عليكم ${greet}،`, "", `يسعدنا مشاركتكم عرض سعر نظام ${o.product || "رصد التواجد"}.`,
+      `عدد الموظفين: ${qFmt(Math.max(1, qNum(emp)))}`, `المدة: ${qDuration(annual(), n)}${b ? " + " + qMonths(b) + " مجانًا" : ""}`,
+      `الإجمالي: ${qFmt(t)} ر.س شامل الضريبة.`, "", "نسعد بخدمتكم،", (S.settings && S.settings.quote_company_name) || (S.settings && S.settings.agent_owner) || ""].join("\n");
+  }
+  function body() {
+    return {
+      company_name: g("q-company").value.trim(), contact_name: g("q-contact").value.trim(), email: g("q-email").value.trim(),
+      mobile: g("q-mobile").value.trim(), package_name: g("q-package").value, face: g("q-face").checked, voice: g("q-voice").checked,
+      employee_count: Math.max(1, Math.floor(qNum(emp))), users_count: Math.max(0, Math.floor(qNum(g("q-users")))),
+      billing_cycle: annual() ? "annual" : "monthly", period_count: Math.max(1, Math.floor(qNum(periods))),
+      bonus_months: Math.max(0, Math.floor(qNum(bonus))), price_per_employee: qNum(price), vat_rate: qNum(vat),
+      prices_include_vat: incOn(), total_mode: mode, total: mode === "manual" ? qNum(total) : null,
+      valid_until: g("q-valid").value || null, notes: g("q-notes").value.trim(),
+    };
+  }
+
+  [emp, periods, price, vat, bonus].forEach((el) => el.addEventListener("input", () => { if (el === price) mode = "auto"; calc(mode === "manual"); }));
+  [g("q-company"), g("q-contact")].forEach((el) => el.addEventListener("input", () => calc(false)));
+  $$('input[name="q-inc"]', m).forEach((r) => r.addEventListener("change", () => { mode = "auto"; labels(); calc(false); }));
+  $$('input[name="q-cycle"]', m).forEach((r) => r.addEventListener("change", () => { labels(); calc(false); }));
+  g("q-package").addEventListener("change", (ev) => {
+    const want = ev.target.value === "الباقة الشهرية" ? "monthly" : ev.target.value === "الباقة السنوية" ? "annual" : null;
+    const r = want && $(`input[name="q-cycle"][value="${want}"]`, m);
+    if (r && !r.checked) { r.checked = true; r.dispatchEvent(new Event("change", { bubbles: true })); }
+  });
+  total.addEventListener("input", () => { mode = "manual"; calc(true); });
+  g("q-total-reset").addEventListener("click", () => { mode = "auto"; calc(false); });
+  g("q-message").addEventListener("input", () => { msgEdited = true; });
+  $$("[data-qnum]", m).forEach((b) => b.onclick = () => {
+    $$("[data-qnum]", m).forEach((x) => x.classList.toggle("primary", x === b));
+    g("q-mobile").value = o.numbers[+b.dataset.qnum].raw;
+  });
+  g("q-preview").onclick = (ev) => quotePreview(ev.currentTarget, body());
+  g("q-send-wa").onclick = (ev) => sendQuote(lead, ev.currentTarget, "whatsapp", body, keys);
+  g("q-send-email").onclick = (ev) => sendQuote(lead, ev.currentTarget, "email", body, keys);
+  labels(); calc(false);
+}
+
+function quoteCheck(b) {
+  if (!b.company_name) return "اكتب اسم المنشأة.";
+  if (!(b.employee_count >= 1)) return "عدد الموظفين لازم يكون 1 أو أكثر.";
+  return "";
+}
+
+/** Opens the DS two-page A4 quotation; its «حفظ PDF» button uses the browser's Save as PDF. */
+async function quotePreview(btn, b) {
+  const err = quoteCheck(b);
+  if (err) { toast(err, "warn"); return; }
+  const win = window.open("about:blank", "_blank");
+  await withBusy(btn, async () => {
+    try {
+      const res = await fetch("/api/quote/preview", { method: "POST", headers: { "X-KLA": "1", "Content-Type": "application/json" }, body: JSON.stringify(b) });
+      if (!res.ok) { let e = {}; try { e = (await res.json()).error || {}; } catch (x) { /* not JSON */ } throw new Error(e.message || "تعذر تجهيز المعاينة."); }
+      const html = await res.text();
+      if (!win) { toast("المتصفح منع فتح نافذة المعاينة؛ اسمح بالنوافذ المنبثقة لهذا الموقع.", "warn", 8000); return; }
+      win.document.open(); win.document.write(html); win.document.close();
+    } catch (e) { if (win) win.close(); toast(e.message, "error"); }
+  });
+}
+
+async function sendQuote(lead, btn, channel, getBody, keys) {
+  const b = getBody();
+  const err = quoteCheck(b);
+  if (err) { toast(err, "warn"); return; }
+  if (channel === "whatsapp" && !b.mobile) { toast("اكتب رقم الجوال (واتساب).", "warn"); return; }
+  if (channel === "email" && !b.email) { toast("اكتب البريد الإلكتروني للعميل.", "warn"); return; }
+  if (S.busy) return;
+  S.busy = true;
+  const message = $("#q-message").value;
+  // WhatsApp opens in its own tab now (inside the click) so the browser does not block it.
+  const win = channel === "whatsapp" && !S.remote ? window.open("about:blank", "_blank") : null;
+  try {
+    await withBusy(btn, async () => {
+      let r;
+      try {
+        r = await api("POST", `/api/lead/${lead.fingerprint}/quote/send`, { ...b, channel, tel: b.mobile, email_to: b.email, message, idempotency_key: keys[channel] });
+      } catch (e) { if (win) win.close(); $("#q-msg").innerHTML = `<div class="alert error" style="margin-top:10px">${esc(e.message)}</div>`; return; }
+      if (win) win.location.href = r.url; else window.location.href = r.url;
+      Modal.close();
+      const res = r.result || {};
+      const label = channel === "whatsapp" ? "واتساب" : "البريد";
+      if (res.duplicate && !res.dry_run) {
+        toast(`تم فتح ${label}. نتيجة «تم إرسال عرض السعر» سُجِّلت لهذا العميل قبل قليل؛ لم تتكرر الكتابة في Odoo وGoogle Sheet.`, "warn", 9000);
+        return;
+      }
+      if (res.dry_run) { showPreview(res, `Dry Run — تم فتح ${label}، ولم يتم تعديل Odoo أو Google Sheet`, () => afterSave(res)); return; }
+      toast(`تم فتح ${label} بعرض السعر (${r.total_text} ر.س). ${res.message || ""}`, res.status === "done" ? "success" : "warn", 7000);
+      (res.warnings || []).forEach((w) => toast(w, "warn", 8000));
+      afterSave(res);
+    });
+  } finally { S.busy = false; }
+}
+
 async function toggleFilter(i) {
   if (S.filter.busy) return;
   const opts = S.filter.options.map((o, j) => (j === i ? { ...o, selected: !o.selected } : o));
@@ -603,6 +841,7 @@ function renderLead(lead) {
     <div class="action-bar">
       <button class="btn call" id="btn-call">${PHONE_ICON} اتصال الآن <kbd>C</kbd></button>
       <button class="btn wa" id="btn-wa">${ICON.wa} واتساب <kbd>W</kbd></button>
+      <button class="btn quote" id="btn-quote">${ICON.quote} إرسال عرض السعر <kbd>Q</kbd></button>
       <button class="btn primary" id="btn-open">${ICON.open} فتح في Odoo <kbd>O</kbd></button>
       <button class="btn" id="btn-result">${ICON.result} تسجيل النتيجة <kbd>R</kbd></button>
       <button class="btn" id="btn-research">${ICON.search} إعادة البحث <kbd>F</kbd></button>
@@ -616,6 +855,7 @@ function renderLead(lead) {
   $("#btn-copy").onclick = copyPhone;
   $("#btn-call").onclick = (ev) => startCall(ev.currentTarget);
   $("#btn-wa").onclick = () => askWhatsApp(lead);
+  $("#btn-quote").onclick = (ev) => withBusy(ev.currentTarget, () => askQuote(lead));
   bindOutcomeButtons(lead);
   $("#btn-open").onclick = (ev) => withBusy(ev.currentTarget, () => openInOdoo(fp));
   $("#btn-research").onclick = () => searchOdoo();

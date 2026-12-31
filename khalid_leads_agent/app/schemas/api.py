@@ -1,7 +1,7 @@
 """Request bodies for the JSON API."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -106,3 +106,36 @@ class CallIn(BaseModel):
     odoo_id: int | None = None
     # The page dials the returned tel: itself (agent opened from a phone): nothing is launched on the PC.
     client_dial: bool = False
+
+
+class QuoteIn(BaseModel):
+    """Quotation fields (same as the DS «عرض السعر» form)."""
+
+    company_name: str = Field(default="", max_length=200)
+    contact_name: str = Field(default="", max_length=200)
+    email: str = Field(default="", max_length=200)
+    mobile: str = Field(default="", max_length=40)
+    package_name: str = Field(default="الباقة المخصصة", max_length=100)
+    face: bool = False
+    voice: bool = False
+    employee_count: int = Field(default=1, ge=1, le=1_000_000)
+    users_count: int = Field(default=0, ge=0, le=1_000_000)
+    billing_cycle: Literal["annual", "monthly"] = "annual"
+    period_count: int = Field(default=1, ge=1, le=120)
+    bonus_months: int = Field(default=0, ge=0, le=60)
+    price_per_employee: float = Field(default=100, ge=0)
+    vat_rate: float = Field(default=15, ge=0, le=100)
+    prices_include_vat: bool = True
+    total_mode: Literal["auto", "manual"] = "auto"
+    total: float | None = Field(default=None, ge=0)
+    valid_until: date | None = None
+    notes: str = Field(default="", max_length=2000)
+
+
+class QuoteSendIn(QuoteIn):
+    channel: Literal["whatsapp", "email"]
+    tel: str = Field(default="", max_length=40)
+    email_to: str = Field(default="", max_length=400)
+    subject: str = Field(default="", max_length=300)
+    message: str = Field(default="", max_length=4000)
+    idempotency_key: str = Field(min_length=8, max_length=80)

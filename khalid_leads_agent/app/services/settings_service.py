@@ -18,6 +18,8 @@ RESULT_CODES: list[tuple[str, str, str]] = [
     ("INVALID_NUMBER", "رقم غير صحيح", "بيانات التواصل غير صحيحة"),
     ("FOLLOW_UP", "متابعة لاحقًا", "متابعة"),
     ("SUBSCRIBED", "تم الاشتراك", "تم الاشتراك"),
+    # Saved automatically when a quotation is sent from the agent (see quote_service.py).
+    ("QUOTE_SENT", "تم إرسال عرض السعر", "تم إرسال عرض السعر"),
 ]
 RESULT_LABELS = {code: label for code, label, _ in RESULT_CODES}
 

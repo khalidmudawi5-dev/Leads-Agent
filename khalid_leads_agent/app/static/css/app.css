@@ -732,3 +732,68 @@ td.ltr, th.ltr { display: table-cell; direction: ltr; text-align: right; }
 .swatch[data-p="indigo"] { background: linear-gradient(135deg, #818cf8, #4f46e5); }
 .swatch[data-p="blue"]   { background: linear-gradient(135deg, #60a5fa, #1d4ed8); }
 .swatch[data-p="stc"]    { background: linear-gradient(135deg, #ff375e 0 45%, #4f008c 55%); }
+
+/* ---------- quotation window (عرض السعر) – DS layout in the agent's colours */
+.btn.quote { background: #0b2a63; border-color: #0b2a63; color: #fff; }
+.btn.quote:hover { background: #1b5fd0; border-color: #1b5fd0; }
+.btn.quote svg { width: 18px; height: 18px; }
+.qf-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 15px; align-items: start; }
+.qf-layout form { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.qf-panel { border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; background: var(--surface); }
+.qf-panel h3 { margin: 0 0 10px; font-size: 1rem; }
+.qf-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 12px; }
+.qf-grid .field { margin: 0; }
+.qf-grid .span2 { grid-column: span 2; }
+.qf-grid .span4 { grid-column: 1 / -1; }
+.qf-hint { display: block; font-size: .8rem; color: var(--muted); margin: 4px 0 8px; }
+.qf-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.qf-opt { position: relative; display: flex; gap: 10px; align-items: center; border: 1.5px solid var(--border); border-radius: 12px; padding: 12px; background: var(--surface-2); cursor: pointer; transition: .15s; }
+.qf-opt input { position: absolute; opacity: 0; pointer-events: none; }
+.qf-opt .ic { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: var(--surface-3); flex: 0 0 auto; }
+.qf-opt .ic svg { width: 21px; height: 21px; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.qf-opt b { display: block; font-size: .86rem; }
+.qf-opt span span { font-size: .74rem; color: var(--muted); }
+.qf-opt .chk { margin-inline-start: auto; width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid var(--border-strong); display: grid; place-items: center; background: #fff; }
+.qf-opt:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); }
+.qf-opt:has(input:checked) .ic { background: var(--primary); }
+.qf-opt:has(input:checked) .ic svg { stroke: #fff; }
+.qf-opt:has(input:checked) .chk { background: var(--primary); border-color: var(--primary); }
+.qf-opt:has(input:checked) .chk:after { content: ""; width: 9px; height: 5px; border: 2px solid #fff; border-top: 0; border-right: 0; transform: rotate(-45deg) translate(1px, -1px); }
+.qf-seg { display: inline-flex; background: var(--surface-2); border: 1px solid var(--border); border-radius: 11px; padding: 3px; gap: 3px; }
+.qf-seg label { position: relative; padding: 8px 18px; border-radius: 9px; font-size: .84rem; font-weight: 700; cursor: pointer; color: var(--muted); }
+.qf-seg input { position: absolute; opacity: 0; pointer-events: none; }
+.qf-seg label:has(input:checked) { background: var(--primary); color: #fff; box-shadow: var(--shadow); }
+.qf-vatmode { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border: 1px dashed var(--border-strong); border-radius: 12px; background: var(--surface-2); }
+.qf-vatmode-q { font-size: .84rem; font-weight: 800; }
+.qf-total-field { position: relative; }
+.qf-total-field .reset { position: absolute; left: 8px; bottom: 9px; font-size: .72rem; border: 0; background: var(--warning-soft); color: var(--warning); border-radius: 6px; padding: 3px 7px; cursor: pointer; display: none; }
+.qf-total-field.manual .reset { display: block; }
+.qf-total-field.manual input { border-color: #e0b64c; background: #fffbef; }
+.qf-side { position: sticky; top: 0; display: flex; flex-direction: column; gap: 12px; }
+.qf-sum { border-radius: 15px; overflow: hidden; border: 1px solid var(--border); background: var(--surface); box-shadow: var(--shadow); }
+.qf-sum-head { padding: 14px 15px; background: linear-gradient(135deg, #082152, #0f3a86 55%, #1b5fd0); color: #fff; }
+.qf-sum-head small { opacity: .85; font-size: .76rem; }
+.qf-sum-head .big { font-size: 1.9rem; font-weight: 800; line-height: 1.35; margin-top: 2px; }
+.qf-sum-head .big span + span { font-size: .9rem; font-weight: 600; opacity: .85; margin-right: 5px; }
+.qf-badge { background: rgba(255, 255, 255, .16); border-radius: 999px; padding: 3px 10px; font-size: .74rem; font-weight: 700; }
+.qf-sum-more summary { padding: 9px 15px; cursor: pointer; font-weight: 700; font-size: .84rem; border-bottom: 1px solid var(--border); }
+.qf-sum-row { display: flex; justify-content: space-between; padding: 9px 15px; border-bottom: 1px solid var(--border); font-size: .82rem; }
+.qf-sum-row span { color: var(--muted); }
+.qf-mode-note { padding: 9px 15px; font-size: .78rem; line-height: 1.7; font-weight: 700; background: var(--warning-soft); color: var(--warning); border-bottom: 1px solid var(--border); }
+.qf-mode-note.ex { background: var(--success-soft); color: var(--success); }
+.qf-calc { padding: 10px 15px 12px; display: flex; flex-direction: column; gap: 6px; font-size: .82rem; background: var(--surface-2); }
+.qf-calc div { display: flex; justify-content: space-between; gap: 8px; }
+.qf-calc span { color: var(--muted); }
+.qf-calc .plus b { color: var(--warning); }
+.qf-calc .eq { border-top: 1.5px dashed var(--border-strong); padding-top: 7px; font-size: .92rem; }
+.qf-calc .eq span { color: var(--text); font-weight: 800; }
+.qf-calc .eq b { color: var(--success); font-size: 1rem; }
+.qf-sum-actions { padding: 12px 15px; display: flex; gap: 8px; }
+.qf-sum-actions .btn { flex: 1; justify-content: center; }
+.qf-send { padding: 12px 15px; }
+.qf-send-h { font-weight: 800; margin-bottom: 8px; }
+.qf-send textarea { width: 100%; }
+@keyframes qf-flash { from { color: #f5b821; } to { color: inherit; } }
+.qf-flash { animation: qf-flash .6s ease; }
+@media (max-width: 1100px) { .qf-layout { grid-template-columns: 1fr; } .qf-side { position: static; } }
+@media (max-width: 760px) { .qf-grid { grid-template-columns: 1fr 1fr; } .qf-options { grid-template-columns: 1fr; } }

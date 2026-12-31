@@ -1,6 +1,7 @@
 """Lead ordering, pending values and session resume."""
 from app.config import EMPTY_TOKEN
 from app.services.lead_queue_service import order_leads
+from app.services.settings_service import RESULT_CODES
 from tests.conftest import make_container
 
 
@@ -79,4 +80,4 @@ def test_db_init_is_idempotent(container):
     container.db.init()
     container.db.init()
     container.settings.seed()
-    assert len(container.mappings.statuses()) == 6
+    assert len(container.mappings.statuses()) == len(RESULT_CODES)  # seeding twice adds no duplicates

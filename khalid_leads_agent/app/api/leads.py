@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import HTMLResponse
 
 from app.api.deps import container
 from app.container import AppContainer
 from app.errors import AgentError
 from app.remote_access import is_loopback
 from app.version import VERSION
-from app.schemas.api import CallIn, CreateLeadIn, WhatsAppIn, ManualOpenIn, ResultIn, SearchIn, SelectCandidateIn, SessionStartIn, SkipIn, StatusFilterIn
+from app.schemas.api import CallIn, CreateLeadIn, QuoteIn, QuoteSendIn, WhatsAppIn, ManualOpenIn, ResultIn, SearchIn, SelectCandidateIn, SessionStartIn, SkipIn, StatusFilterIn
 
 router = APIRouter(prefix="/api")
 
@@ -120,6 +121,29 @@ def lead_whatsapp_options(fingerprint: str, c: AppContainer = Depends(container)
 async def lead_whatsapp(fingerprint: str, body: WhatsAppIn, c: AppContainer = Depends(container)) -> dict:
     """Returns the wa.me link (the page opens it) and records the message in Odoo/Sheet when enabled."""
     return await c.whatsapp.send(fingerprint, body.tel, body.text, body.template, body.log)
+
+
+@router.get("/lead/{fingerprint}/quote")
+def lead_quote_options(fingerprint: str, c: AppContainer = Depends(container)) -> dict:
+    """Quotation window defaults, pre-filled from the current customer."""
+    return c.quotes.options(fingerprint)
+
+
+@router.post("/quote/calculate")
+def quote_calculate(body: QuoteIn, c: AppContainer = Depends(container)) -> dict:
+    return c.quotes.calculate(body)
+
+
+@router.post("/quote/preview", response_class=HTMLResponse)
+def quote_preview(body: QuoteIn, c: AppContainer = Depends(container)) -> HTMLResponse:
+    """The DS two-page A4 quotation, ready for «Save as PDF»."""
+    return HTMLResponse(c.quotes.preview_html(body))
+
+
+@router.post("/lead/{fingerprint}/quote/send")
+async def lead_quote_send(fingerprint: str, body: QuoteSendIn, c: AppContainer = Depends(container)) -> dict:
+    """Returns the wa.me / mailto link and saves the result «تم إرسال عرض السعر» (Dry Run aware)."""
+    return await c.quotes.send(fingerprint, body)
 
 
 @router.post("/lead/{fingerprint}/open")

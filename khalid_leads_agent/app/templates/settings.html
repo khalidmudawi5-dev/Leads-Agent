@@ -12,6 +12,7 @@
     <button class="tab" data-tab="source">Source Mapping</button>
     <button class="tab" data-tab="automation">Automation</button>
     <button class="tab" data-tab="followup">واتساب والمتابعة</button>
+    <button class="tab" data-tab="quote">عرض السعر</button>
     <button class="tab" data-tab="advanced">Advanced</button>
   </div>
 
@@ -157,6 +158,39 @@
       <label class="field"><span>فحص Google Sheet للعملاء الجدد كل (دقائق) — 0 = إيقاف</span><input type="number" min="0" max="120" data-key="sheet_poll_minutes"></label>
     </div>
     <div class="actions"><button class="btn primary" data-save="followup">حفظ</button></div>
+  </section>
+
+  <section class="tab-panel" data-panel="quote">
+    <p class="muted small">نفس حسبة وتصميم عرض السعر في نظام DS. قيمة نتيجة «تم إرسال عرض السعر» في Google Sheet تُضبط من تبويب Status Mapping.</p>
+    <h3>القيم الافتراضية للعرض</h3>
+    <div class="form-grid">
+      <label class="field"><span>المنتج</span><input type="text" data-key="quote_product"></label>
+      <label class="field"><span>الباقة الافتراضية</span><select data-key="quote_default_package">
+        <option>الباقة المخصصة</option><option>الباقة السنوية</option><option>الباقة الشهرية</option></select></label>
+      <label class="field"><span>سعر الموظف الافتراضي (ر.س)</span><input type="number" step="0.01" min="0" data-key="quote_default_price"></label>
+      <label class="field"><span>نسبة الضريبة %</span><input type="number" step="0.01" min="0" max="100" data-key="quote_vat_rate"></label>
+      <label class="field"><span>صلاحية العرض (أيام)</span><input type="number" min="1" max="365" data-key="quote_validity_days"></label>
+      <label class="check"><input type="checkbox" data-key="quote_prices_include_vat"> سعر الموظف الافتراضي شامل الضريبة</label>
+    </div>
+    <h3 style="margin-top:18px">بيانات المنشأة في ملف العرض</h3>
+    <div class="form-grid">
+      <label class="field"><span>اسم المنشأة</span><input type="text" data-key="quote_company_name"></label>
+      <label class="field"><span>السجل التجاري</span><input type="text" data-key="quote_cr" class="ltr"></label>
+      <label class="field"><span>الرقم الضريبي</span><input type="text" data-key="quote_vat_number" class="ltr"></label>
+      <label class="field"><span>العنوان</span><input type="text" data-key="quote_address"></label>
+      <label class="field"><span>الهاتف</span><input type="text" data-key="quote_phone" class="ltr"></label>
+      <label class="field"><span>البريد الإلكتروني</span><input type="text" data-key="quote_email" class="ltr"></label>
+      <label class="field"><span>الموقع الإلكتروني</span><input type="text" data-key="quote_website" class="ltr"></label>
+    </div>
+    <h3 style="margin-top:18px">حسابات الدفع</h3>
+    <div class="form-grid">
+      <label class="field"><span>البنك</span><input type="text" data-key="quote_bank_name"></label>
+      <label class="field"><span>اسم الحساب</span><input type="text" data-key="quote_bank_account_name"></label>
+      <label class="field"><span>رقم الحساب</span><input type="text" data-key="quote_bank_account_no" class="ltr"></label>
+      <label class="field"><span>IBAN</span><input type="text" data-key="quote_bank_iban" class="ltr"></label>
+    </div>
+    <label class="field" style="margin-top:12px"><span>شروط وأحكام الدفع (كل سطر شرط)</span><textarea data-key="quote_terms" rows="5"></textarea></label>
+    <div class="actions"><button class="btn primary" data-save="quote">حفظ</button></div>
   </section>
 
   <section class="tab-panel" data-panel="advanced">

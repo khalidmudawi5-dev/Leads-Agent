@@ -162,6 +162,26 @@ class AppSettings(BaseModel):
     # WhatsApp: message templates ({company} {owner} {contact} {date}) and logging the message.
     whatsapp_templates: list[dict[str, str]] = Field(default_factory=lambda: [dict(t) for t in DEFAULT_WHATSAPP_TEMPLATES])
     whatsapp_log: bool = True
+    # Quotation (same calculation and PDF design as DS «عرض السعر»). The company block of the PDF
+    # (CR, VAT number, bank, terms…) lives in DS's database, so it is filled in here once.
+    quote_product: str = "رصد التواجد"
+    quote_default_package: str = "الباقة المخصصة"
+    quote_default_price: float = Field(default=100, ge=0)
+    quote_vat_rate: float = Field(default=15, ge=0, le=100)
+    quote_prices_include_vat: bool = True
+    quote_validity_days: int = Field(default=30, ge=1, le=365)
+    quote_company_name: str = ""
+    quote_cr: str = ""
+    quote_vat_number: str = ""
+    quote_address: str = ""
+    quote_phone: str = ""
+    quote_email: str = ""
+    quote_website: str = ""
+    quote_bank_name: str = ""
+    quote_bank_account_name: str = ""
+    quote_bank_account_no: str = ""
+    quote_bank_iban: str = ""
+    quote_terms: str = ""
     # Follow-ups: due ones first in the queue; future ones wait until their date.
     followups_first: bool = True
     hide_future_followups: bool = True
