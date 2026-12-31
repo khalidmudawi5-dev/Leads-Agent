@@ -1,4 +1,4 @@
-"""Quotation («عرض السعر»): DS calculation, PDF page, wa.me / mailto, result QUOTE_SENT (mock Odoo + sheet)."""
+"""Quotation («عرض السعر»): DS calculation, PDF page, WhatsApp link / mailto, result QUOTE_SENT (mock Odoo + sheet)."""
 import asyncio
 from datetime import date
 from decimal import Decimal
@@ -96,7 +96,7 @@ def test_whatsapp_send_saves_quote_sent_in_odoo_and_sheet(container, sheet, odoo
     allow_quote_status(sheet)
     lead = prepare(container)
     res = asyncio.run(container.quotes.send(lead["fingerprint"], send_body()))
-    assert res["url"].startswith("https://wa.me/966561234567?text=")
+    assert res["url"].startswith("https://api.whatsapp.com/send?phone=966561234567&text=")
     text = unquote(res["url"].split("text=", 1)[1])
     assert "5,000 ر.س شامل الضريبة" in text and "عدد الموظفين: 50" in text
     r = res["result"]
@@ -124,7 +124,7 @@ def test_dry_run_opens_link_but_writes_nothing(container, sheet, odoo):
     container.settings.update({"dry_run": True})
     lead = prepare(container)
     res = asyncio.run(container.quotes.send(lead["fingerprint"], send_body()))
-    assert res["url"].startswith("https://wa.me/") and res["result"]["dry_run"]
+    assert res["url"].startswith("https://api.whatsapp.com/send?phone=") and res["result"]["dry_run"]
     assert res["result"]["odoo_note_status"] == "dry_run" and odoo.notes == [] and sheet.write_calls == []
     assert any(c["new"] == SENT for c in res["result"]["preview"]["sheet"])
 
@@ -164,7 +164,39 @@ def test_quote_api_routes(env, sheet, odoo):
         r = client.post(f"/api/lead/{fp}/quote/send", headers=H, json={
             "company_name": FIRST, "employee_count": 2, "channel": "whatsapp", "tel": "0561234567",
             "idempotency_key": "quote-http-0001"}).json()
-        assert r["url"].startswith("https://wa.me/") and r["result"]["dry_run"]
+        assert r["url"].startswith("https://api.whatsapp.com/send?phone=") and r["result"]["dry_run"]
         assert client.post("/api/quote/calculate", json={"employee_count": 0}, headers=H).status_code == 422
         assert "btn-quote" in client.get("/static/js/dashboard.js").text
         assert client.get("/static/quote/company_logo.png").status_code == 200
+
+
+# ---------------------------------------------------------------- customer opened from the Odoo search
+def test_odoo_search_customer_gets_the_same_window_and_result(container, sheet, odoo):
+    from app.schemas.api import QuoteManualIn
+    asyncio.run(container.workflow.current())
+    o = container.quotes.options_manual(QuoteManualIn(odoo_id=9, company_name="شركة من Odoo", contact_name="أحمد",
+                                                      email="a@example.com", mobile="0551112222"))
+    d = o["defaults"]
+    assert d["company_name"] == "شركة من Odoo" and d["email"] == "a@example.com" and d["mobile"] == "0551112222"
+    assert o["numbers"][0]["label"] == "Mobile في Odoo"
+    res = asyncio.run(container.quotes.send_manual(9, send_body(company_name="شركة من Odoo", tel="0551112222",
+                                                                idempotency_key="quote-man-0001")))
+    r = res["result"]
+    assert res["url"].startswith("https://api.whatsapp.com/send?phone=966551112222")
+    assert r["odoo_note_status"] == "success" and r["sheet_status"] == "skipped" and sheet.write_calls == []
+    body = odoo.notes[0]["body"]
+    assert SENT in body and "المنشأة: شركة من Odoo" in body and "الإجمالي: 5,000 ر.س" in body
+    again = asyncio.run(container.quotes.send_manual(9, send_body(company_name="شركة من Odoo", tel="0551112222",
+                                                                  idempotency_key="quote-man-0001")))
+    assert again["result"]["duplicate"] and len(odoo.notes) == 1
+
+
+def test_odoo_search_quote_routes(env, sheet, odoo):
+    c = make_container(env, sheet, odoo, dry_run=True)
+    with TestClient(create_app(c, allowed_hosts=["testserver"])) as client:
+        o = client.post("/api/manual/quote", headers=H, json={"odoo_id": 2, "company_name": "شركة الأمل"}).json()
+        assert o["defaults"]["company_name"] == "شركة الأمل"
+        r = client.post("/api/manual/2/quote/send", headers=H, json={
+            "company_name": "شركة الأمل", "employee_count": 3, "channel": "email", "email_to": "x@example.com",
+            "idempotency_key": "quote-man-route1"}).json()
+        assert r["url"].startswith("mailto:x@example.com") and r["result"]["dry_run"]

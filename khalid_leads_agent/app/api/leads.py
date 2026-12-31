@@ -9,7 +9,7 @@ from app.container import AppContainer
 from app.errors import AgentError
 from app.remote_access import is_loopback
 from app.version import VERSION
-from app.schemas.api import CallIn, CreateLeadIn, QuoteIn, QuoteSendIn, WhatsAppIn, ManualOpenIn, ResultIn, SearchIn, SelectCandidateIn, SessionStartIn, SkipIn, StatusFilterIn
+from app.schemas.api import CallIn, CreateLeadIn, LinkOdooIn, QuoteIn, QuoteManualIn, QuoteSendIn, WhatsAppIn, ManualOpenIn, PinIn, ResultIn, SearchIn, SelectCandidateIn, SessionStartIn, SkipIn, StatusFilterIn
 
 router = APIRouter(prefix="/api")
 
@@ -75,6 +75,12 @@ async def queue_list(kind: str = "pending", c: AppContainer = Depends(container)
     return await c.workflow.queue_list(kind)
 
 
+@router.post("/lead/{fingerprint}/step")
+async def lead_step(fingerprint: str, direction: int = 1, c: AppContainer = Depends(container)) -> dict:
+    """Next (direction=1) or previous (-1) customer in the filtered queue; nothing is recorded."""
+    return await c.workflow.step(fingerprint, direction)
+
+
 @router.post("/lead/{fingerprint}/goto")
 async def lead_goto(fingerprint: str, c: AppContainer = Depends(container)) -> dict:
     return await c.workflow.goto(fingerprint)
@@ -88,6 +94,24 @@ async def queue_filter(c: AppContainer = Depends(container)) -> dict:
 @router.put("/queue/filter")
 async def set_queue_filter(body: StatusFilterIn, c: AppContainer = Depends(container)) -> dict:
     return await c.workflow.set_status_filter(body.values)
+
+
+@router.post("/lead/{fingerprint}/pin")
+async def lead_pin(fingerprint: str, body: PinIn | None = None, c: AppContainer = Depends(container)) -> dict:
+    """«📌 حفظ مكاني» for the selected statuses."""
+    return await c.workflow.pin(fingerprint, (body or PinIn()).note)
+
+
+@router.delete("/queue/pin")
+def queue_unpin(c: AppContainer = Depends(container)) -> dict:
+    return c.workflow.unpin()
+
+
+@router.post("/queue/bookmark/{kind}")
+async def queue_bookmark_go(kind: str, c: AppContainer = Depends(container)) -> dict:
+    if kind not in ("pin", "last"):
+        raise AgentError("BAD_BOOKMARK", "علامة غير معروفة.")
+    return await c.workflow.go_bookmark(kind)
 
 
 @router.get("/stats")
@@ -105,11 +129,23 @@ async def lead_select(fingerprint: str, body: SelectCandidateIn, c: AppContainer
     return await c.workflow.select_candidate(fingerprint, body.odoo_id, body.ui_index, body.ui_query)
 
 
+@router.post("/lead/{fingerprint}/link")
+async def lead_link(fingerprint: str, body: LinkOdooIn, c: AppContainer = Depends(container)) -> dict:
+    """Link the customer in front of the user to a lead they found in Odoo (optionally adding the number)."""
+    return await c.workflow.link_to_odoo(fingerprint, body.odoo_id, body.ui_index, body.ui_query, body.add_phone)
+
+
 @router.post("/lead/{fingerprint}/create-odoo")
 async def lead_create_odoo(fingerprint: str, body: CreateLeadIn, c: AppContainer = Depends(container)) -> dict:
     """Add a customer missing from Odoo as a new opportunity/lead (after a fresh duplicate check)."""
     return await c.workflow.create_in_odoo(fingerprint, body.company, body.phone, body.contact_name, body.force,
                                            source=body.source)
+
+
+@router.get("/followups/reminders")
+def followup_reminders(c: AppContainer = Depends(container)) -> dict:
+    """Timed follow-ups (today/tomorrow) for the reminder; empty until the queue is loaded."""
+    return c.workflow.followup_reminders()
 
 
 @router.get("/lead/{fingerprint}/whatsapp")
@@ -118,9 +154,20 @@ def lead_whatsapp_options(fingerprint: str, c: AppContainer = Depends(container)
 
 
 @router.post("/lead/{fingerprint}/whatsapp")
-async def lead_whatsapp(fingerprint: str, body: WhatsAppIn, c: AppContainer = Depends(container)) -> dict:
-    """Returns the wa.me link (the page opens it) and records the message in Odoo/Sheet when enabled."""
-    return await c.whatsapp.send(fingerprint, body.tel, body.text, body.template, body.log)
+async def lead_whatsapp(fingerprint: str, body: WhatsAppIn, request: Request,
+                       c: AppContainer = Depends(container)) -> dict:
+    """Returns the wa.me link (the page opens it) and records the message in Odoo/Sheet when enabled.
+    With an attachment, the file goes on this PC's clipboard (not when the request comes from the phone).
+
+    With auto-next the customer is skipped for today (listed in «المتخطَّون», restorable) and the next
+    customer is returned in ``next``.
+    """
+    local = is_loopback(request.client.host if request.client else "")
+    res = await c.whatsapp.send(fingerprint, body.tel, body.text, body.template, body.log,
+                                file_id=body.file, file_name=body.file_name, clipboard=local and body.agent_copy)
+    if c.settings.get().whatsapp_auto_next if body.next is None else body.next:
+        res["next"] = await c.workflow.skip(fingerprint, "today", "تم إرسال رسالة واتساب")
+    return res
 
 
 @router.get("/lead/{fingerprint}/quote")
@@ -142,8 +189,20 @@ def quote_preview(body: QuoteIn, c: AppContainer = Depends(container)) -> HTMLRe
 
 @router.post("/lead/{fingerprint}/quote/send")
 async def lead_quote_send(fingerprint: str, body: QuoteSendIn, c: AppContainer = Depends(container)) -> dict:
-    """Returns the wa.me / mailto link and saves the result «تم إرسال عرض السعر» (Dry Run aware)."""
+    """Returns the WhatsApp / mailto link and saves the result «تم إرسال عرض السعر» (Dry Run aware)."""
     return await c.quotes.send(fingerprint, body)
+
+
+@router.post("/manual/quote")
+def manual_quote_options(body: QuoteManualIn, c: AppContainer = Depends(container)) -> dict:
+    """Quotation window for a customer opened from the Odoo search."""
+    return c.quotes.options_manual(body)
+
+
+@router.post("/manual/{odoo_id}/quote/send")
+async def manual_quote_send(odoo_id: int, body: QuoteSendIn, c: AppContainer = Depends(container)) -> dict:
+    """Send from the Odoo search: the result «تم إرسال عرض السعر» is written to Odoo only."""
+    return await c.quotes.send_manual(odoo_id, body)
 
 
 @router.post("/lead/{fingerprint}/open")

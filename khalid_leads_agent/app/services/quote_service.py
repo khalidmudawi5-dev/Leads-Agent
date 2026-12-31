@@ -5,7 +5,7 @@
   the same numbers as the one made in DS.
 * The PDF is DS's own ``quote_pdf.html`` (two A4 pages). The agent renders it as a page with the
   font and logo inlined; the browser's «Save as PDF» produces the file (no Chrome on the server).
-* Sending opens ``wa.me`` or ``mailto:`` with a ready message (the user presses Send) and records
+* Sending opens the WhatsApp link (``wa_url``) or ``mailto:`` with a ready message (the user presses Send) and records
   the result ``QUOTE_SENT`` through :class:`ResultService` – so Dry Run, the idempotency key and the
   duplicate window apply exactly as for a call result (Odoo Log note + sheet status and notes).
 """
@@ -25,7 +25,7 @@ from app.config import AppSettings
 from app.db import Database
 from app.errors import AgentError
 from app.repositories.lead_repo import LeadCacheRepository
-from app.schemas.api import QuoteIn, QuoteSendIn, ResultIn
+from app.schemas.api import QuoteIn, QuoteManualIn, QuoteSendIn, ResultIn
 from app.services.call_result_service import ResultService
 from app.services.settings_service import SettingsService
 from app.services.whatsapp_service import wa_url
@@ -267,11 +267,20 @@ class QuoteService:
     def options(self, fingerprint: str) -> dict:
         """Defaults for the quotation window, pre-filled from the current customer."""
         c = self._cache(fingerprint)
-        s = self.settings.get()
         odoo = OdooLead.from_dict(c.odoo_data) if c.odoo_data else None
+        return self._options(c.company_name, odoo, c.phone_raw)
+
+    def options_manual(self, lead: QuoteManualIn) -> dict:
+        """Same window for a customer opened from the Odoo search (not linked to a sheet row)."""
+        odoo = OdooLead(id=lead.odoo_id, name=lead.company_name, company_name=lead.company_name,
+                        contact_name=lead.contact_name, email=lead.email, phone=lead.phone, mobile=lead.mobile)
+        return self._options(lead.company_name, odoo, "")
+
+    def _options(self, company: str, odoo: OdooLead | None, sheet_phone: str) -> dict:
+        s = self.settings.get()
         numbers: list[dict] = []
         for label, raw in (("Mobile في Odoo", odoo.mobile if odoo else ""), ("Phone في Odoo", odoo.phone if odoo else ""),
-                           ("Google Sheet", c.phone_raw)):
+                           ("Google Sheet", sheet_phone)):
             chk = check_phone(raw)
             if chk["tel"] and chk["kind"] in ("mobile", "international") and all(n["tel"] != chk["tel"] for n in numbers):
                 numbers.append({"label": label, "raw": raw.strip(), "tel": chk["tel"]})
@@ -280,7 +289,7 @@ class QuoteService:
                                             ("quote_bank_iban", "IBAN")) if not getattr(s, key).strip()]
         return {
             "defaults": {
-                "company_name": c.company_name, "contact_name": odoo.contact_name if odoo else "",
+                "company_name": company, "contact_name": odoo.contact_name if odoo else "",
                 "email": odoo.email if odoo else "", "mobile": numbers[0]["raw"] if numbers else "",
                 "package_name": s.quote_default_package, "face": False, "voice": False,
                 "employee_count": 1, "users_count": 1, "billing_cycle": "annual", "period_count": 1, "bonus_months": 0,
@@ -300,8 +309,19 @@ class QuoteService:
         return render_quote_html(q, self.settings.get())
 
     async def send(self, fingerprint: str, body: QuoteSendIn) -> dict:
-        """Build the wa.me / mailto link and save ``QUOTE_SENT`` (Odoo note + sheet) via ResultService."""
+        """Build the WhatsApp / mailto link and save ``QUOTE_SENT`` (Odoo note + sheet) via ResultService."""
         c = self._cache(fingerprint)
+        return await self._send(body, ResultIn(
+            idempotency_key=body.idempotency_key, fingerprint=c.fingerprint, odoo_lead_id=c.odoo_lead_id,
+            result_code=RESULT_CODE, note=""))
+
+    async def send_manual(self, odoo_id: int, body: QuoteSendIn) -> dict:
+        """Customer opened from the Odoo search: same send; the result goes to Odoo only (no sheet row)."""
+        return await self._send(body, ResultIn(
+            idempotency_key=body.idempotency_key, odoo_lead_id=odoo_id, result_code=RESULT_CODE, note="",
+            manual_company=body.company_name.strip(), manual_phone=body.manual_phone or body.tel or body.mobile))
+
+    async def _send(self, body: QuoteSendIn, result_in: ResultIn) -> dict:
         s = self.settings.get()
         if not body.company_name.strip():
             raise AgentError("QUOTE_COMPANY", "اكتب اسم المنشأة.")
@@ -316,10 +336,7 @@ class QuoteService:
             if "@" not in to:
                 raise AgentError("EMAIL_INVALID", "اكتب بريد المستلم بشكل صحيح.")
             url, recipient = mailto_url(to, body.subject.strip() or email_subject(body, s), message), to
-        result = await self.results.save(ResultIn(
-            idempotency_key=body.idempotency_key, fingerprint=c.fingerprint, odoo_lead_id=c.odoo_lead_id,
-            result_code=RESULT_CODE, note=result_note(body, body.channel, recipient),
-        ))
+        result = await self.results.save(result_in.model_copy(update={"note": result_note(body, body.channel, recipient)}))
         log.info("Quote %s for %s via %s total=%s dry_run=%s", "re-sent" if result.get("duplicate") else "sent",
                  body.company_name, body.channel, compute(body)["total"], result.get("dry_run"))
         return {"url": url, "channel": body.channel, "total_text": fmt_money(compute(body)["total"]), "result": result}

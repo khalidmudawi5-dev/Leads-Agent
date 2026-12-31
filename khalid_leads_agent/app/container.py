@@ -17,10 +17,12 @@ from app.services.lead_workflow_service import LeadWorkflowService
 from app.services.mapping_service import MappingService
 from app.services.odoo_service import OdooService
 from app.services.session_service import SessionService
+from app.services.customer_report_service import CustomerReportService
 from app.services.quote_service import QuoteService
 from app.services.report_service import ReportService
 from app.services.settings_service import SettingsService
 from app.services.sync_service import SyncService
+from app.services.attachment_service import AttachmentService
 from app.services.whatsapp_service import WhatsAppService
 
 
@@ -41,6 +43,7 @@ class AppContainer:
     followups: FollowupService
     whatsapp: WhatsAppService
     reports: ReportService
+    customer_report: CustomerReportService
     quotes: QuoteService | None = None
 
 
@@ -95,6 +98,7 @@ def build_container(
     sync = SyncService(db, sheets, odoo)
     results = ResultService(db, settings, mappings, sync, sessions)
     workflow = LeadWorkflowService(db, settings, sheets, queue, sessions, odoo, mappings)
-    whatsapp = WhatsAppService(db, settings, sync)
+    whatsapp = WhatsAppService(db, settings, sync, AttachmentService(env.data_path / "attachments"))
     return AppContainer(env, db, settings, auth, sheets, odoo, sessions, queue, mappings, sync, results, workflow,
-                        followups, whatsapp, ReportService(db, mappings), QuoteService(db, settings, results))
+                        followups, whatsapp, ReportService(db, mappings),
+                        CustomerReportService(db, settings, queue, odoo), QuoteService(db, settings, results))
