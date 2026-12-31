@@ -88,7 +88,9 @@ def test_options_prefill_from_current_customer(container):
     assert o["defaults"]["company_name"] == FIRST and o["defaults"]["employee_count"] == 1
     assert o["defaults"]["price_per_employee"] == 100 and o["defaults"]["vat_rate"] == 15
     assert o["numbers"][0]["tel"] == "+966561234567" and o["defaults"]["mobile"]
-    assert "اسم المنشأة" in o["company_missing"]
+    assert o["company_missing"] == []  # DS's company and bank block is there from the start
+    container.settings.update({"quote_bank_iban": ""})
+    assert container.quotes.options(lead["fingerprint"])["company_missing"] == ["IBAN"]
 
 
 # ---------------------------------------------------------------- sending + result
@@ -200,3 +202,28 @@ def test_odoo_search_quote_routes(env, sheet, odoo):
             "company_name": "شركة الأمل", "employee_count": 3, "channel": "email", "email_to": "x@example.com",
             "idempotency_key": "quote-man-route1"}).json()
         assert r["url"].startswith("mailto:x@example.com") and r["result"]["dry_run"]
+
+
+def test_company_and_bank_block_starts_from_ds_values(container):
+    s = container.settings.get()
+    assert s.quote_bank_name == "مصرف الراجحي" and s.quote_bank_iban.startswith("SA67")
+    html = qs.render_quote_html(QuoteIn(company_name=FIRST, employee_count=2), s, today=date(2026, 1, 1))
+    assert "مصرف الراجحي" in html and s.quote_bank_iban in html and s.quote_vat_number in html
+
+
+def test_blank_bank_fields_saved_by_2_10_0_are_filled_once(env, sheet, odoo):
+    from app.models import SettingEntry
+    from app.repositories.settings_repo import SettingsRepository
+    c = make_container(env, sheet, odoo)
+    with c.db.session() as db:  # as 2.10.0 left it: the tab saved with empty fields, one field edited
+        SettingsRepository(db).set_many({"quote_bank_iban": "", "quote_cr": "", "quote_bank_name": "بنك آخر"})
+        db.delete(db.get(SettingEntry, "quote_defaults_v2101"))
+    c.settings.seed()
+    c.settings.invalidate()
+    s = c.settings.get()
+    assert s.quote_bank_iban == "SA6780000599608014544776" and s.quote_cr == "1010248228"  # blanks filled
+    assert s.quote_bank_name == "بنك آخر"  # an edit is kept
+    c.settings.update({"quote_bank_iban": ""})
+    c.settings.seed()
+    c.settings.invalidate()
+    assert c.settings.get().quote_bank_iban == ""  # only once: clearing it later is respected

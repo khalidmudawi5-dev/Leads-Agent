@@ -188,25 +188,25 @@ class AppSettings(BaseModel):
     # Where you stopped, per status filter: {filter key: {"last": {...}, "pin": {...}}}.
     queue_bookmarks: dict[str, dict] = Field(default_factory=dict)
     # Quotation (same calculation and PDF design as DS «عرض السعر»). The company block of the PDF
-    # (CR, VAT number, bank, terms…) lives in DS's database, so it is filled in here once.
+    # (CR, VAT number, bank, terms…) starts from DS's defaults (ds/settings_store.py) and is editable in Settings.
     quote_product: str = "رصد التواجد"
     quote_default_package: str = "الباقة المخصصة"
     quote_default_price: float = Field(default=100, ge=0)
     quote_vat_rate: float = Field(default=15, ge=0, le=100)
     quote_prices_include_vat: bool = True
     quote_validity_days: int = Field(default=30, ge=1, le=365)
-    quote_company_name: str = ""
-    quote_cr: str = ""
-    quote_vat_number: str = ""
-    quote_address: str = ""
-    quote_phone: str = ""
-    quote_email: str = ""
-    quote_website: str = ""
-    quote_bank_name: str = ""
-    quote_bank_account_name: str = ""
-    quote_bank_account_no: str = ""
-    quote_bank_iban: str = ""
-    quote_terms: str = ""
+    quote_company_name: str = "شركة عالم النظم والبرامج"
+    quote_cr: str = "1010248228"
+    quote_vat_number: str = "301061787100003"
+    quote_address: str = "Riyadh - Al Qasim"
+    quote_phone: str = "+966 92 000 8656"
+    quote_email: str = "info@worldofss.com"
+    quote_website: str = "www.worldofss.com"
+    quote_bank_name: str = "مصرف الراجحي"
+    quote_bank_account_name: str = "شركة عالم النظم والبرامج"
+    quote_bank_account_no: str = "599000010006084544776"
+    quote_bank_iban: str = "SA6780000599608014544776"
+    quote_terms: str = "في حال سداد مبلغ الاشتراك يمكنكم إرسال إيصال الدفع عبر وسائل التواصل المعتمدة.\nالأسعار لا تشمل أي تكاليف مرتبطة بالتكامل مع الأنظمة الخارجية، حيث يتم احتسابها بشكل مستقل ومنفصل."
     # Follow-ups: due ones first in the queue; future ones wait until their date.
     followups_first: bool = True
     hide_future_followups: bool = True

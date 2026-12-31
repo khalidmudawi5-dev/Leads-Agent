@@ -1,5 +1,11 @@
 # Test Report — Khalid Leads Agent 1.2.0
 
+## Update 2.10.1 (2026-12-31): company and bank block of the quotation from DS
+
+**Result:** ✅ **232 passed, 20 skipped**.
+
+- The PDF's company, bank (bank, account name, account no., IBAN) and terms now start from the same values as DS (`ds/settings_store.py`), editable in Settings → عرض السعر. Fields left empty by 2.10.0 are filled once; edits are kept. Tests: `test_company_and_bank_block_starts_from_ds_values`, `test_blank_bank_fields_saved_by_2_10_0_are_filled_once`.
+
 ## Update 2.10.0 (2026-12-31): «إرسال عرض السعر» (DS calculation and PDF design)
 
 **Result:** ✅ **230 passed, 20 skipped** (the skipped tests need Chromium for Playwright in the test environment).

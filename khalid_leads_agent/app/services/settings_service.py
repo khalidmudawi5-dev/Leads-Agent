@@ -65,6 +65,12 @@ class SettingsService:
                 if stored.get("note_stamp_format") == "[{date} - {owner}]":
                     srepo.set_many({"note_stamp_format": ""})
                 srepo.set_many({"sheet_note_v23": True})
+            # 2.10.1: the quotation's company and bank block starts from DS's values; fill the ones left empty.
+            if "quote_defaults_v2101" not in stored:
+                blank = {k: f.default for k, f in AppSettings.model_fields.items()
+                         if k.startswith("quote_") and isinstance(f.default, str) and f.default
+                         and k in stored and not str(stored[k]).strip()}
+                srepo.set_many({**blank, "quote_defaults_v2101": True})
         self._cache = None
         with self.db.session() as s:
             repo = MappingRepository(s)
