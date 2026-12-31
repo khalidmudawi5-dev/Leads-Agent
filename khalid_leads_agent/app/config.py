@@ -44,6 +44,9 @@ class EnvSettings(BaseSettings):
     # Open the agent from your phone/other devices over Tailscale (see README_AR). Off by default.
     remote_access: bool = False
     access_pin: str = ""
+    # A public https link from anywhere through Tailscale Funnel (https://<pc>.<tailnet>.ts.net).
+    # Works only while a sign-in password is set (Settings › الأمان); see README_AR, section 12.1.
+    public_link: bool = False
     # Development only: use in-memory Google sheet + fake Odoo adapter.
     use_mocks: bool = False
 

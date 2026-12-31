@@ -1,5 +1,11 @@
 # Test Report — Khalid Leads Agent 1.2.0
 
+## Update 2.11.0 (2026-12-31): public link through Tailscale Funnel
+
+**Result:** ✅ **239 passed, 20 skipped**.
+
+- `PUBLIC_LINK=true` lets the agent answer its `*.ts.net` Funnel name. Such a request reaches the agent from 127.0.0.1, so it is re-labelled as an outside client before any check: it needs the sign-in (refused while no password is set), never gets the PC's privileges (clipboard, username hint), and cannot stop the agent, change the sign-in or touch the Google keys. Wrong passwords lock that outside client only. Off by default. Tests: `tests/test_public_link.py`.
+
 ## Update 2.10.2 (2026-12-31): bank details in the WhatsApp / e-mail text
 
 **Result:** ✅ **233 passed, 20 skipped**.

@@ -16,7 +16,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from app.config import PROJECT_ROOT, EnvSettings
 from app.container import AppContainer, build_container
 from app.errors import AgentError
-from app.remote_access import COOKIE, COOKIE_MAX_AGE, LOCAL_ONLY_PATHS, LOCAL_OPEN_PATHS, PUBLIC_PATHS, RemoteAccess, is_loopback, is_tailscale, valid_pin
+from app.remote_access import (COOKIE, COOKIE_MAX_AGE, LOCAL_ONLY_PATHS, LOCAL_OPEN_PATHS, PUBLIC_BLOCKED_PATHS, PUBLIC_PATHS,
+                                RemoteAccess, is_loopback, is_public_link, is_tailscale, public_client_id, valid_pin)
 from app.login_service import COOKIE as LOGIN_COOKIE, LoginService
 from app.repositories.log_repo import LogRepository
 from app.utils.logging import setup_logging
@@ -71,7 +72,10 @@ def create_app(container: AppContainer | None = None, *, allowed_hosts: list[str
     app.state.remote = remote
 
     # Remote mode is reached by Tailscale IP or name: the client-address check below replaces the host list.
-    hosts = allowed_hosts or (["*"] if remote else ["127.0.0.1", "localhost"])
+    hosts = allowed_hosts or (["*"] if remote else ["127.0.0.1", "localhost"] + (["*.ts.net"] if env.public_link else []))
+    if env.public_link:
+        log.info("Public link (Tailscale Funnel) is ON: %s", "sign-in required" if login.enabled
+                 else "refused until a sign-in password is set (Settings › الأمان)")
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
 
     def _need_login(path: str, message: str, error: str = ""):
@@ -88,15 +92,29 @@ def create_app(container: AppContainer | None = None, *, allowed_hosts: list[str
         * PC (loopback): free, unless a sign-in password is set (then the login cookie is needed, except
           for the stop/version endpoints the .bat files call).
         * Tailscale devices (remote access on): sign-in cookie, or the PIN cookie when no password is set.
+        * The public link (PUBLIC_LINK=true, Tailscale Funnel): sign-in cookie only; refused while no password
+          is set; never the PC-only actions (stop, sign-in changes, Google keys).
         * Anything else: refused.
         """
         client = request.client.host if request.client else ""
         path = request.url.path
+        if is_public_link(client, request.url.hostname, request.headers):
+            # Somebody on the internet through Tailscale Funnel. From here on the request never counts as the PC:
+            # the client is replaced, so every «PC only» check in the app (clipboard, username hint…) says no.
+            if not env.public_link or path.startswith(PUBLIC_BLOCKED_PATHS):
+                log.warning("Refused public-link %s %s", request.method, path)
+                return PlainTextResponse("Forbidden", status_code=403)
+            if not login.enabled:
+                return PlainTextResponse("الرابط العام يعمل فقط بعد تفعيل تسجيل الدخول من جهاز المكتب "
+                                         "(الإعدادات ← الأمان).", status_code=403)
+            request.scope["client"] = (public_client_id(request.headers), 0)
+            client = request.scope["client"][0]
         local = is_loopback(client)
+        public = client.startswith("public:")  # the public link: the sign-in below, like a Tailscale device
         if remote is not None and local and request.url.hostname not in ("127.0.0.1", "localhost"):
             # The PC keeps the local-only host check (blocks DNS-rebinding pages in the PC's browser).
             return PlainTextResponse("Forbidden", status_code=403)
-        if not local:
+        if not local and not public:
             if remote is None:
                 return await call_next(request)  # only reachable in tests (the server listens on 127.0.0.1)
             if not is_tailscale(client) or path.startswith(LOCAL_ONLY_PATHS):
