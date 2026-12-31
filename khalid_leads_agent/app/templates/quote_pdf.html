@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>عرض سعر — {{ q.company_name }}</title>
+<style>
+{{ assets.font_css|safe }}
+@page{size:A4;margin:0}
+/* تصميم الصفحتين — مطابق لقالب «عرض سعر - رصد التواجد» */
+:root{
+  --navy:#0b2a63; --blue:#1b5fd0; --blue-2:#2f7cf0; --gold:#f5b821;
+  --ink:#14213d; --muted:#5b6782; --line:#e2e8f4; --soft:#f3f6fc; --green:#1f9d55; --green-bg:#e7f6ee;
+  --font:'DSQuote', "Segoe UI", Tahoma, Arial, sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff}
+body{font-family:var(--font);color:var(--ink);font-size:9.6pt;line-height:1.65;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.num{font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate;display:inline-block}
+
+/* ---------- pages ---------- */
+.page{width:210mm;height:297mm;background:#fff;position:relative;overflow:hidden;display:flex;flex-direction:column;page-break-after:always;break-after:page}
+.page:last-child{page-break-after:auto;break-after:auto}
+.inner{padding:0 14mm;flex:1;display:flex;flex-direction:column}
+.brandbar{position:absolute;bottom:0;left:0;right:0;height:2.2mm;display:grid;grid-template-columns:repeat(4,1fr)}
+.brandbar i:nth-child(1){background:#2a64c8}.brandbar i:nth-child(2){background:#7fa8e0}.brandbar i:nth-child(3){background:var(--gold)}.brandbar i:nth-child(4){background:#7cc142}
+
+/* hero */
+.hero{background:linear-gradient(135deg,#082152 0%,#0f3a86 55%,#1b5fd0 100%);color:#fff;padding:8mm 14mm 15.5mm;position:relative}
+.hero::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(-45deg,rgba(255,255,255,.045) 0 18mm,transparent 18mm 36mm);pointer-events:none}
+.hero-top{display:flex;justify-content:space-between;align-items:center;position:relative}
+.logo-card{background:#fff;border-radius:3mm;padding:2.6mm 4mm;display:flex}
+.logo-card img{height:10mm;display:block}
+.pill{border:1px solid rgba(255,255,255,.45);border-radius:20mm;padding:1mm 4mm;font-size:8pt}
+.hero-body{position:relative;margin-top:6mm;display:grid;grid-template-columns:1fr auto;gap:8mm;align-items:end}
+.eyebrow{font-size:9pt;opacity:.85}
+.hero h1{font-size:26pt;line-height:1.25;font-weight:700;margin:1mm 0 2mm}
+.hero h1 span{color:var(--gold)}
+.hero p.lead{font-size:10pt;opacity:.9;max-width:115mm}
+.meta{display:grid;gap:1.6mm;font-size:8.6pt;min-width:44mm}
+.meta div{display:flex;justify-content:space-between;gap:4mm;border-bottom:1px solid rgba(255,255,255,.18);padding-bottom:1.2mm}
+.meta span{opacity:.75}
+
+.to-card{margin:-12mm 14mm 0;position:relative;background:#fff;border-radius:3.5mm;box-shadow:0 4mm 10mm rgba(11,42,99,.14);padding:5mm 7mm;display:flex;justify-content:space-between;align-items:center;gap:6mm}
+.to-card small{color:var(--muted);font-size:8.5pt}
+.to-card h2{font-size:17pt;color:var(--navy);line-height:1.35}
+.to-card .tag{background:var(--soft);color:var(--blue);border-radius:2mm;padding:1.5mm 3.5mm;font-size:8.5pt;font-weight:600;white-space:nowrap}
+
+/* sections */
+.sec{margin-top:4.4mm}
+.sec-h{display:flex;align-items:center;gap:2.5mm;margin-bottom:2.5mm}
+.sec-h::before{content:"";width:5mm;height:1.2mm;border-radius:1mm;background:var(--gold)}
+.sec-h h3{font-size:12.5pt;color:var(--navy);font-weight:700}
+.sec-sub{margin:-2mm 0 2mm;padding-inline-start:7.5mm;color:var(--blue);font-weight:600;font-size:9.4pt}
+.sec-h .sub{color:var(--muted);font-size:8.5pt;margin-inline-start:auto}
+p.body{color:#36425e;text-align:justify}
+p.body + p.body{margin-top:1.6mm}
+.prod-name{font-weight:700;color:var(--blue);font-size:10.5pt}
+
+.hl{display:grid;grid-template-columns:repeat(3,1fr);gap:3.5mm;margin-top:4mm}
+.hl div{border:1px solid var(--line);border-radius:2.5mm;padding:3mm 3.5mm}
+.hl b{display:block;color:var(--navy);font-size:9.6pt}
+.hl span{color:var(--muted);font-size:8.4pt;line-height:1.5;display:block}
+
+.two{display:grid;grid-template-columns:1fr 1fr;gap:5mm;margin-top:2.5mm}
+.box{background:var(--soft);border-radius:2.5mm;padding:3.5mm 4.5mm}
+.box h4{font-size:10pt;color:var(--navy);margin-bottom:1.5mm}
+ul.ticks{list-style:none;display:grid;gap:1.2mm}
+ul.ticks li{position:relative;padding-inline-start:5mm;color:#36425e;font-size:9pt;line-height:1.55}
+ul.ticks li::before{content:"";position:absolute;inset-inline-start:0;top:1.9mm;width:2.2mm;height:2.2mm;border-radius:50%;background:var(--blue-2)}
+.box.alt ul.ticks li::before{background:var(--gold)}
+
+.verif{display:grid;grid-template-columns:repeat(3,1fr);gap:3.5mm}
+.vcard{border:1px solid #cddcf6;border-radius:2.5mm;padding:3mm 3.5mm;display:flex;flex-direction:column;gap:1mm}
+.vcard .top{display:flex;justify-content:space-between;align-items:center}
+.vcard b{color:var(--navy);font-size:9.8pt}
+.vcard span.d{color:var(--muted);font-size:8.3pt;line-height:1.5}
+.badge{font-size:7.6pt;font-weight:600;border-radius:1.5mm;padding:.4mm 2.2mm;background:var(--green-bg);color:var(--green)}
+.badge.off{background:#f1f2f5;color:#8a93a8}
+.vcard.off{opacity:.55;border-style:dashed}
+
+/* page 2 */
+.p2-head{display:flex;justify-content:space-between;align-items:center;padding:8mm 14mm 4mm;border-bottom:1px solid var(--line)}
+.p2-head img{height:9mm}
+.p2-head .ids{font-size:7.8pt;color:var(--muted);text-align:left;line-height:1.6}
+.p2-head .ids b{color:var(--ink)}
+
+ol.feats{list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:1.6mm 5mm;counter-reset:f}
+ol.feats li{counter-increment:f;display:flex;gap:2.5mm;font-size:8.8pt;line-height:1.5;color:#36425e;padding:1.6mm 0;border-bottom:1px dashed var(--line)}
+ol.feats li::before{content:counter(f, decimal-leading-zero);font-weight:700;color:var(--blue);font-size:8pt;min-width:5mm;padding-top:.3mm}
+ol.feats li small{display:block;color:var(--muted);font-size:8pt}
+
+table.price{width:100%;border-collapse:separate;border-spacing:0;border:1px solid var(--line);border-radius:2.5mm;overflow:hidden;font-size:9pt}
+table.price th{background:var(--navy);color:#fff;font-weight:600;padding:2.4mm 3mm;text-align:right;font-size:8.6pt}
+table.price td{padding:3mm;border-top:1px solid var(--line);vertical-align:middle}
+table.price td.c,table.price th.c{text-align:center}
+table.price td b{color:var(--navy)}
+table.price td small{display:block;color:var(--muted);font-size:8pt}
+
+.totals-wrap{display:grid;grid-template-columns:1fr 70mm;gap:4mm;margin-top:3.5mm}
+.note{background:var(--soft);border-radius:2.5mm;padding:3.5mm 4.5mm;font-size:8.6pt;color:#36425e}
+.note b{color:var(--navy);display:block;font-size:9.4pt}
+.totals{border:1px solid var(--line);border-radius:2.5mm;overflow:hidden;font-size:9pt}
+.totals div{display:flex;justify-content:space-between;padding:2mm 4mm}
+.totals .giftrow{background:#fff8e6;color:#8a5a00;font-weight:600}
+table.price td small.gift{color:#b07800;font-weight:600}
+[hidden]{display:none!important}
+.totals div + div{border-top:1px solid var(--line)}
+.totals .grand{background:linear-gradient(135deg,#0b2a63,#1b5fd0);color:#fff;font-weight:700;font-size:10.5pt;padding:3mm 4mm}
+
+.terms{display:grid;gap:.8mm}
+.terms li{font-size:8.6pt}
+.bank{width:100%;border-collapse:collapse;font-size:10pt;border:1px solid var(--line)}
+.bank th{background:var(--soft);color:var(--navy);text-align:right;padding:1.8mm 3mm;font-weight:600}
+.bank td{padding:2.6mm 3mm;border-top:1px solid var(--line);font-weight:700;color:var(--navy)}
+.slogan{text-align:center;color:var(--blue);font-weight:700;font-size:10pt;margin-top:auto;padding-top:4mm}
+
+.foot{display:flex;justify-content:space-between;align-items:flex-end;padding:2.5mm 14mm 5.5mm;font-size:7.8pt;color:var(--muted);border-top:1px solid var(--line);margin-top:4mm}
+.foot b{color:var(--blue)}
+
+</style>
+</head>
+<body>
+{% macro foot(n) %}
+  <footer class="foot">
+    <div>{% if co.address %}{{ co.address }}<br>{% endif %}{% if co.phone %}<span class="num">{{ co.phone }}</span>{% endif %}{% if co.phone and co.email %} • {% endif %}{{ co.email }}</div>
+    <div>صفحة {{ n }} من 2</div>
+    <div><b>{{ co.website }}</b></div>
+  </footer>
+  <div class="brandbar"><i></i><i></i><i></i><i></i></div>
+{% endmacro %}
+{% macro logo() %}{% if assets.logo_uri %}<img src="{{ assets.logo_uri }}" alt="{{ co.name }}">{% else %}<b style="color:#0b2a63">{{ co.name }}</b>{% endif %}{% endmacro %}
+
+<!-- ======================= الصفحة 1 ======================= -->
+<section class="page">
+  <header class="hero">
+    <div class="hero-top">
+      <div class="logo-card">{{ logo() }}</div>
+    </div>
+    <div class="hero-body">
+      <div>
+        <div class="eyebrow">عرض سعر منتج</div>
+        <h1>نظام {{ q.product }}</h1>
+        <p class="lead">حل سحابي متكامل لإدارة الحضور والانصراف وتواجد الموظفين عبر الهواتف الذكية — بديل ذكي لأجهزة البصمة التقليدية.</p>
+      </div>
+      <div class="meta">
+        <div><b>{{ q.date_text }}</b></div>
+      </div>
+    </div>
+  </header>
+
+  <div class="to-card">
+    <div>
+      <small>مقدم إلى{% if q.contact_name %} — عناية: {{ q.contact_name }}{% endif %}</small>
+      <h2>{{ q.company_name }}</h2>
+    </div>
+    <span class="tag">{{ q.package_name }}</span>
+  </div>
+
+  <div class="inner">
+    <div class="hl">
+      <div><b>من الجوال مباشرة</b><span>تسجيل الحضور عبر تطبيق الجوال عند دخول النطاق الجغرافي.</span></div>
+      <div><b>نطاق جغرافي دقيق</b><span>تحديد مواقع العمل على الخرائط لكل إدارة وفرع.</span></div>
+      <div><b>تقارير فورية</b><span>تقارير يومية وشهرية ولوحة إحصائيات لاتخاذ القرار.</span></div>
+    </div>
+
+    <div class="sec">
+      <div class="sec-h"><h3>من نكون؟</h3></div>
+      <div class="sec-sub">{{ co.name }}</div>
+      <p class="body">شركة وطنية تمارس نشاطها في تصميم نظم المعلومات وتطويرها، امتدت أنشطتها إلى مختلف مناطق المملكة، وتشعّبت خدماتها المعلوماتية لتشمل مختلف القطاعات الربحية وغير الربحية، كالغرف التجارية، وجمعيات تحفيظ القرآن، والجمعيات الخيرية، والقطاعات التجارية. شيّدنا العديد من الشبكات المحلية والواسعة والافتراضية، وربطنا الفروع المتباعدة، وقدّمنا الحلول الفعالة التي تجمع بين آخر ما توصّل إليه المطورون في الإدارة والحاسب والاتصالات.</p>
+      <p class="body">حلولنا المبتكرة طُوّرت على مدى سنوات بالتعاون مع كبرى المنظمات الربحية وغير الربحية في المملكة، وتم اختبار أدق تفاصيلها بالاستعانة بالمختصين لدى هذه المنظمات. نتطلع دائماً إلى أن نكون في المقدمة، ونحرص على خدمة شركائنا في مختلف الظروف.</p>
+    </div>
+
+    <div class="sec">
+      <div class="sec-h"><h3>نظرة على المنتج</h3></div>
+      <p class="body"><span class="prod-name">نظام {{ q.product }}</span> هو أحد أنظمتنا السحابية المتخصصة برصد وإدارة الحضور والانصراف وتواجد الموظفين داخل نطاق المنشأة من خلال هواتفهم الذكية، كبديل مبتكر لأنظمة البصمة التقليدية التي تتطلب أجهزة مخصصة.</p>
+      <div class="two">
+        <div class="box">
+          <h4>أبرز المميزات</h4>
+          <ul class="ticks">
+            <li>تسجيل الحضور عبر تطبيق الجوال عند دخول النطاق الجغرافي للعمل.</li>
+            <li>عرض سجلات الحضور اليومية والشهرية في خط زمني واضح.</li>
+            <li>عرض بيانات الموظف كاملة بسهولة أثناء التنقل.</li>
+            <li>رفع طلبات الاستئذان والإجازات من تطبيق الجوال.</li>
+          </ul>
+        </div>
+        <div class="box alt">
+          <h4>ماذا ستحقق منشأتكم؟</h4>
+          <ul class="ticks">
+            <li>التزام الموظفين بالمواعيد وساعات الدوام الرئيسية.</li>
+            <li>تعزيز الإنتاجية وإدارة الوقت خلال ساعات العمل.</li>
+            <li>تصدير تقارير الحضور والانصراف بكل يسر وسهولة.</li>
+            <li>اتخاذ قرارات فعّالة بناءً على تقارير أداء الموظفين.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="sec-h"><h3>تقنيات التحقق من الهوية</h3><span class="sub">{{ q.package_name }}</span></div>
+      <div class="verif">
+        {% for on, name, desc in [(q.fingerprint, 'بصمة الإصبع', 'التحقق من هوية الموظف ببصمة الإصبع من جواله.'), (q.face, 'بصمة الوجه', 'التحقق من الهوية بالتعرّف على الوجه عند التسجيل.'), (q.voice, 'بصمة الصوت', 'التحقق من الهوية ببصمة صوت الموظف.')] %}
+        <div class="vcard{% if not on %} off{% endif %}"><div class="top"><b>{{ name }}</b><span class="badge{% if not on %} off{% endif %}">{{ 'مشمولة' if on else 'غير مشمولة' }}</span></div><span class="d">{{ desc }}</span></div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+  {{ foot(1) }}
+</section>
+
+<!-- ======================= الصفحة 2 ======================= -->
+<section class="page">
+  <header class="p2-head">
+    {{ logo() }}
+    <div class="ids">{% if co.cr %}السجل التجاري: <b class="num">{{ co.cr }}</b><br>{% endif %}{% if co.vat %}الرقم الضريبي: <b class="num">{{ co.vat }}</b>{% endif %}</div>
+  </header>
+
+  <div class="inner">
+    <div class="sec">
+      <div class="sec-h"><h3>مزايا النظام</h3></div>
+      <ol class="feats">
+        <li><div>إرسال إشعارات وتنبيهات للموظفين أثناء ساعات العمل، وإرسال التعاميم.</div></li>
+        <li><div>تحديد نطاق جغرافي للموظفين باستخدام الخرائط.</div></li>
+        <li><div>إدارة الهيكل التنظيمي عبر تحديد الإدارات المختلفة.</div></li>
+        <li><div>لوحة تحكم تحتوي على إحصائيات دقيقة لتسهيل المتابعة.</div></li>
+        <li><div>دعم أنواع متعددة من الطلبات<small>الإجازات • الاستئذان • تكليف المهام • الطلبات العامة • تسجيل بصمة الموظف</small></div></li>
+        <li><div>تقارير شاملة<small>الحضور اليومي • الحضور الشهري • البصمات المعلّقة • إثبات التواجد اليومي • وتقارير أخرى</small></div></li>
+        <li><div>إعدادات مخصصة لضبط ساعات العمل الإضافية وساعات التقصير.</div></li>
+        <li><div>دعم النظام للغتين العربية والإنجليزية.</div></li>
+        <li><div>الدعم الفني للتطبيق والبوابة الإلكترونية.</div></li>
+        <li><div>تقديم جميع مميزات النظام بشكل متكامل وشامل بالوضع الحالي.</div></li>
+      </ol>
+    </div>
+
+    <div class="sec">
+      <div class="sec-h"><h3>تفاصيل عرض السعر</h3><span class="sub">جميع المبالغ بالريال السعودي</span></div>
+      <table class="price">
+        <thead><tr>
+          <th>البيان</th><th class="c">عدد الموظفين</th><th class="c">سعر الموظف {{ q.price_unit }}</th><th class="c">المدة</th><th class="c">الإجمالي {{ 'شامل الضريبة' if q.include_vat else 'قبل الضريبة' }}</th>
+        </tr></thead>
+        <tbody><tr>
+          <td><b>اشتراك {{ q.product }} — {{ q.package_name }}</b><small>{{ q.cycle_label }}{% if q.id_methods_text %} • {{ q.id_methods_text }}{% endif %}{% if q.users %} • {{ q.users_text }} {{ 'مستخدم' if q.users == 1 or q.users > 10 else 'مستخدمين' }}{% endif %}</small></td>
+          <td class="c"><span class="num">{{ q.employees_text }}</span></td>
+          <td class="c"><span class="num">{{ q.price_text }}</span> ر.س</td>
+          <td class="c">{{ q.duration_text }}{% if q.bonus_months %}<small class="gift">+ {{ q.bonus_text }} مجاناً</small>{% endif %}</td>
+          <td class="c"><b><span class="num">{{ q.gross_text }}</span> ر.س</b></td>
+        </tr></tbody>
+      </table>
+
+      <div class="totals-wrap">
+        <div class="note"><b>{{ q.package_name }}</b>اشتراك {{ q.cycle_label }} لمدة {{ q.duration_text }}{% if q.bonus_months %} + {{ q.bonus_text }} مجاناً{% endif %} يبدأ من تاريخ تفعيل الاشتراك، ويشمل جميع مزايا الباقة الموضحة في هذا العرض.{% if q.notes %}<br>{{ q.notes }}{% endif %}</div>
+        <div class="totals">
+          {% if q.bonus_months %}<div class="giftrow"><span>هدية: {{ q.bonus_text }}</span><span>مجاناً</span></div>{% endif %}
+          <div><span>المبلغ قبل الضريبة</span><span><span class="num">{{ q.subtotal_text }}</span> ر.س</span></div>
+          <div><span>ضريبة القيمة المضافة (<span class="num">{{ q.vat_rate_text }}%</span>)</span><span><span class="num">{{ q.vat_text }}</span> ر.س</span></div>
+          <div class="grand"><span>الإجمالي شامل الضريبة</span><span><span class="num">{{ q.total_text }}</span> ر.س</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="sec-h"><h3>شروط وأحكام الدفع</h3></div>
+      <ul class="ticks terms">
+        {% for t in q.terms %}<li>{{ t }}</li>{% endfor %}
+      </ul>
+    </div>
+
+    <div class="sec">
+      <div class="sec-h"><h3>حسابات الدفع</h3></div>
+      <table class="bank">
+        <thead><tr><th>اسم البنك</th><th>اسم الحساب</th><th>رقم الحساب</th><th>الآيبان (IBAN)</th></tr></thead>
+        <tbody><tr><td>{{ co.bank_name }}</td><td>{{ co.bank_account_name }}</td><td><span class="num">{{ co.bank_account_no }}</span></td><td><b class="num">{{ co.bank_iban }}</b></td></tr></tbody>
+      </table>
+    </div>
+
+    <p class="slogan">{{ co.name }} شركاؤكم نحو رحلة التحول الرقمي</p>
+  </div>
+  {{ foot(2) }}
+</section>
+</body>
+</html>

@@ -9,6 +9,7 @@ const S = {
   chatterFilter: "all", seenChatter: { key: null, ids: new Set() },
 };
 const ICON = {
+  quote: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>',
   wa: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.4.8 3.2.6.5-.1 1.5-.6 1.8-1.2.2-.6.2-1.1.1-1.2l-.5-.2z"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>',
   note: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16v12H8l-4 4z"/><path d="M8 9h8M8 12h5"/></svg>',
@@ -27,10 +28,12 @@ const ICON = {
 const KIND_LABEL = { note: "ملاحظة داخلية", message: "رسالة", email: "بريد", tracking: "تغيير", system: "نظام" };
 const FILTERS = [["all", "الكل"], ["note", "الملاحظات"], ["message", "الرسائل"], ["tracking", "التغييرات"]];
 const PHONE_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>';
-const STRATEGY = { phone: "رقم الهاتف", mobile: "رقم الجوال", "phone+company": "الهاتف + اسم المنشأة", company_exact: "اسم المنشأة (مطابق)", user_choice: "اختيار يدوي" };
+const STRATEGY = { phone: "رقم الهاتف", mobile: "رقم الجوال", "phone+company": "الهاتف + اسم المنشأة", company_exact: "اسم المنشأة (مطابق)", user_choice: "اختيار يدوي", user_link: "ربط يدوي" };
 
 // ------------------------------------------------------------------ boot
 document.addEventListener("DOMContentLoaded", init);
+// A call in progress is activity: never sign out in the middle of a call (idle sign-out).
+setInterval(() => { if (S.call && S.call.startedAt && typeof IdleWatch !== "undefined" && IdleWatch.minutes) IdleWatch.mark(); }, 30000);
 document.addEventListener("agent-status", (e) => {
   $("#dry-ribbon").classList.toggle("hidden", !e.detail.dry_run);
   S.remote = !!e.detail.remote;  // opened from the phone / another device (Tailscale)
@@ -50,6 +53,7 @@ function bindPageHandlers() {
   $("#manual-form").onsubmit = (ev) => { ev.preventDefault(); manualSearch(); };
   $$("#stats .stat").forEach((b) => b.onclick = () => openCard(b.dataset.go));
   $("#btn-refresh-queue").onclick = (ev) => withBusy(ev.currentTarget, refreshQueue);
+  $("#btn-summary").onclick = () => showDaySummary();
   $("#btn-end-call").onclick = () => { stopCall(); openResultPanel(); };
   $("#btn-result-from-call").onclick = () => { stopCall(); openResultPanel(); };
   document.addEventListener("visibilitychange", () => { if (!document.hidden) Live.poll(); });
@@ -62,18 +66,31 @@ async function init() {
     S.statuses = st.items; S.settings = cfg.settings;
     $("#dry-ribbon").classList.toggle("hidden", !S.settings.dry_run);
     SheetWatch.start();
-    const updateId = new URLSearchParams(location.search).get("update");
+    const params = new URLSearchParams(location.search);
+    const updateId = params.get("update");
+    const gotoFp = params.get("goto") || params.get("lead");  // «فتح العميل» from a reminder on another page
     const sess = await api("GET", "/api/session");
-    if (sess.needs_prompt && !updateId) return askResume(sess.session);
+    if (sess.needs_prompt && !updateId && !gotoFp) return askResume(sess.session);
     await api("POST", "/api/session/start", { resume: true });
     await loadCurrent();
     loadFilter();
+    if (gotoFp) {
+      history.replaceState(null, "", "/");
+      await window.KLA_openLead(gotoFp);
+    }
     if (updateId) {
       history.replaceState(null, "", "/");
       await openUpdate(updateId);
     }
   } catch (e) { showError(e, $("#lead-card"), { retry: init }); }
 }
+
+/** Open a customer of the list (used by follow-up reminders). */
+window.KLA_openLead = async (fp) => {
+  if (resultOpen()) { toast("أغلق لوحة النتيجة أولًا ثم افتح العميل من التنبيه.", "warn"); return; }
+  try { S.manual = null; render(await api("POST", `/api/lead/${encodeURIComponent(fp)}/goto`)); }
+  catch (e) { toast(e.message, "error"); }
+};
 
 // ------------------------------------------------------------- shortcuts
 const hasLead = () => !!(S.manual || S.lead);
@@ -87,11 +104,17 @@ Shortcuts.register([
   { code: "KeyF", label: "F", title: "إعادة البحث في Odoo", group: "العميل الحالي", when: () => !!S.lead && !S.manual, run: () => searchOdoo() },
   { code: "KeyU", label: "U", title: "تحديث من Google Sheet (عملاء جدد + بيانات العميل)", group: "العميل الحالي", when: () => !S.manual && !resultOpen(),
     run: () => { if ($("#btn-refresh")) clickIf("#btn-refresh"); else clickIf("#btn-refresh-queue"); } },
+  { code: "KeyK", label: "K", title: "📌 حفظ مكاني (علامة توقف)", group: "العميل الحالي", when: () => !!S.lead && !S.manual && !resultOpen(), run: askPin },
   { code: "KeyS", label: "S", title: "تخطي مؤقتًا", group: "العميل الحالي", when: () => !!S.lead && !S.manual, run: () => askSkip(S.lead.fingerprint) },
+  { code: "KeyE", label: "E", title: "ملخص نهاية اليوم", group: "عام", run: () => showDaySummary() },
+  { code: "KeyL", label: "L", title: "ربط العميل بعميل وجدته في Odoo (بحث بالاسم أو الرقم)", group: "العميل الحالي", when: () => !!S.lead && !S.manual && !!$("#btn-link"), run: () => clickIf("#btn-link") },
   { code: "KeyA", label: "A", title: "إضافة العميل غير الموجود إلى Odoo", group: "العميل الحالي", when: () => !!S.lead && !S.manual && !!$("#btn-create"), run: () => clickIf("#btn-create") },
   { code: "KeyW", label: "W", title: "رسالة واتساب للعميل", group: "العميل الحالي", when: () => !!S.lead && !S.manual && !resultOpen(), run: () => clickIf("#btn-wa") },
+  { code: "KeyQ", label: "Q", title: "إرسال عرض السعر", group: "العميل الحالي", when: () => (!!S.lead || !!S.manual) && !resultOpen(), run: () => clickIf("#btn-quote") },
   { code: "KeyP", label: "P", title: "نسخ رقم الجوال", group: "العميل الحالي", when: hasLead, run: copyPhone },
-  { code: "KeyN", label: "N", title: "العميل التالي (بعد الحفظ)", group: "العميل الحالي", when: nextVisible, run: goNext },
+  { code: "KeyN", label: "N", title: "العميل التالي (بالحالات المختارة)", group: "العميل الحالي", when: () => nextVisible() || (hasLead() && !S.manual && !resultOpen()),
+    run: () => (nextVisible() ? goNext() : stepLead(1)) },
+  { code: "KeyB", label: "B", title: "العميل السابق (بالحالات المختارة)", group: "العميل الحالي", when: () => hasLead() && !S.manual && !resultOpen(), run: () => stepLead(-1) },
   { code: "KeyR", label: "R", shift: true, title: "تحديث القائمة من Google Sheet", group: "عام", run: () => $("#btn-refresh-queue").click() },
   { code: "Slash", label: "/", shift: false, title: "البحث اليدوي في Odoo", group: "عام", run: () => { $("#manual-q").focus(); $("#manual-q").select(); } },
   ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({ code: `Digit${n}`, label: String(n), title: n === 1 ? "اختيار النتيجة (1 … 6)" : "",
@@ -105,8 +128,20 @@ Shortcuts.register([
     when: () => resultOpen() || !!$("#btn-cancel-next"), run: () => { if ($("#btn-cancel-next")) $("#btn-cancel-next").click(); else $("#r-cancel").click(); } },
 ]);
 
+/** The number to show / copy: the sheet's, else the Odoo number the call would use. */
+function leadPhone(lead) {
+  if (!lead) return { value: "", from: "" };
+  if ((lead.phone || "").trim()) return { value: lead.phone, from: "sheet" };
+  const t = lead.phone_check && lead.phone_check.target;
+  if (t && t.raw) return { value: t.raw, from: "odoo", field: t.field };
+  const o = lead.odoo || {};
+  const v = o.mobile || o.phone || "";
+  return { value: v, from: v ? "odoo" : "" };
+}
+
 async function copyPhone() {
-  const phone = S.manual ? (S.manual.phone || S.manual.mobile) : (S.lead && S.lead.phone);
+  const phone = S.manual ? (S.manual.phone || S.manual.mobile) : leadPhone(S.lead).value;
+
   if (!phone) return;
   try { await navigator.clipboard.writeText(phone); toast("تم نسخ الرقم: " + phone, "info", 2500); }
   catch (e) { toast("تعذر النسخ", "warn"); }
@@ -164,6 +199,7 @@ function applyLiveUpdate(target, r) {
     if (!resultOpen() && !S.call.startedAt) renderLead(r.lead);
     renderOdoo(r.lead.odoo);
     renderChatter(r.lead.odoo, true);
+    (r.notices || []).forEach((n) => toast(n, "success", 7000));
   } else {
     if (!S.manual || !r.odoo || r.odoo.id !== S.manual.id) return;
     S.manual = r.odoo;
@@ -223,8 +259,77 @@ const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 S.filter = { options: [], busy: false };
 
 async function loadFilter() {
-  try { renderFilter((await api("GET", "/api/queue/filter")).options); }
+  try {
+    const r = await api("GET", "/api/queue/filter");
+    renderFilter(r.options);
+    S.filter.hideDays = r.whatsapp_hide_days || 0;
+    renderMarks(r.bookmarks);
+  }
   catch (e) { $("#fb-chips").innerHTML = `<span class="small muted">${esc(e.message)}</span>`; }
+}
+
+/** «أين وقفت»: the pinned customer and the last one reached for the selected statuses + WhatsApp hiding. */
+function renderMarks(marks) {
+  const box = $("#fb-marks");
+  if (!box) return;
+  if (marks) S.filter.marks = marks;
+  const m = S.filter.marks || {};
+  const cur = S.lead && S.lead.fingerprint;
+  const place = (x) => x.in_queue ? `${x.now_index} من ${x.total_now}` : "خارج الحالات المختارة الآن";
+  const when = (s) => esc(String(s || "").replace(/^(\d{4})-(\d{2})-(\d{2})/, "$3/$2/$1"));
+  const parts = [];
+  if (m.pin) parts.push(`<div class="mark pin"><span class="mk-ic">📌</span><span class="mk-t">علامة محفوظة: <b>${esc(m.pin.company)}</b>
+      <span class="muted">(${place(m.pin)} · ${when(m.pin.at)})</span>${m.pin.note ? ` — <i>${esc(m.pin.note)}</i>` : ""}</span>
+      ${m.pin.fingerprint !== cur ? '<button type="button" class="btn sm primary" data-mk="pin">اذهب للعلامة</button>' : '<span class="badge green">أنت عندها الآن</span>'}
+      <button type="button" class="btn sm ghost" data-mk="unpin" title="حذف العلامة">✕</button></div>`);
+  if (m.last && m.last.fingerprint !== cur && (!m.pin || m.pin.fingerprint !== m.last.fingerprint)) {
+    parts.push(`<div class="mark last"><span class="mk-ic">📍</span><span class="mk-t">آخر عميل وصلت له: <b>${esc(m.last.company)}</b>
+      <span class="muted">(${place(m.last)} · ${when(m.last.at)})</span></span>
+      <button type="button" class="btn sm" data-mk="last">استكمال من هنا</button></div>`);
+  }
+  const days = S.filter.hideDays || 0;
+  const opts = [[0, "لا"], [1, "اليوم"], [3, "آخر 3 أيام"], [7, "آخر 7 أيام"], [30, "آخر 30 يوم"]];
+  parts.push(`<div class="mark wa-hide"><span class="mk-ic">✉</span><label class="mk-t" for="wa-hide">إخفاء من أرسلت له واتساب:</label>
+      <select id="wa-hide">${opts.map(([v, l]) => `<option value="${v}" ${v === days ? "selected" : ""}>${l}</option>`).join("")}
+      ${opts.some(([v]) => v === days) ? "" : `<option value="${days}" selected>آخر ${days} يوم</option>`}</select></div>`);
+  box.innerHTML = parts.join("");
+  $$("[data-mk]", box).forEach((b) => b.onclick = () => withBusy(b, async () => {
+    try {
+      if (b.dataset.mk === "unpin") { renderMarks((await api("DELETE", "/api/queue/pin")).bookmarks); toast("تم حذف العلامة", "info"); return; }
+      const r = await api("POST", `/api/queue/bookmark/${b.dataset.mk}`);
+      S.manual = null; render(r);
+      (r.warnings || []).forEach((w) => toast(w, "warn", 6000));
+    } catch (e) { toast(e.message, "error"); }
+  }));
+  const sel = $("#wa-hide");
+  if (sel) sel.onchange = async () => {
+    try {
+      await api("PUT", "/api/settings", { whatsapp_hide_days: +sel.value });
+      S.filter.hideDays = +sel.value;
+      const r = await api("POST", "/api/lead/next");
+      render(r); loadFilter();
+      toast(+sel.value ? `لن يظهر في القائمة من أرسلت له واتساب ${sel.options[sel.selectedIndex].text}.` : "يظهر الجميع في القائمة.", "info", 4000);
+    } catch (e) { toast(e.message, "error"); }
+  };
+}
+
+/** «📌 حفظ مكاني»: a bookmark on this customer for the selected statuses (with an optional note). */
+function askPin() {
+  if (!S.lead || S.manual) return;
+  const lead = S.lead;
+  Modal.open({
+    title: "📌 حفظ مكاني",
+    html: `<p>تُحفظ علامة على <b>${esc(lead.company_name)}</b> لهذه الحالات، وتظهر أعلى الصفحة لترجع لها بضغطة (حتى بعد إغلاق الـAgent).</p>
+      <label class="field"><span>ملاحظة (اختياري)</span><input type="text" id="pin-note" maxlength="200" placeholder="مثال: وصلت هنا في رسائل التذكير"></label>`,
+    buttons: [{ label: "حفظ العلامة", cls: "primary", onClick: async (btn) => {
+      btn.disabled = true;
+      try {
+        const r = await api("POST", `/api/lead/${lead.fingerprint}/pin`, { note: $("#pin-note").value });
+        Modal.close(); renderMarks(r.bookmarks); toast("تم حفظ مكانك 📌", "success");
+      } catch (e) { btn.disabled = false; toast(e.message, "error"); }
+    } }, { label: "إلغاء" }],
+    onOpen: (m) => setTimeout(() => $("#pin-note", m).focus(), 50),
+  });
 }
 
 function renderFilter(options) {
@@ -380,8 +485,13 @@ function renderGoal(st) {
   const reached = done >= goal;
   box.classList.toggle("done", reached);
   box.setAttribute("aria-valuemax", goal); box.setAttribute("aria-valuenow", done);
-  box.innerHTML = `<span class="g-label">هدف اليوم</span><span class="g-track"><span class="g-fill" style="width:${pctDone}%"></span></span>
-    <span class="g-num">${done} / ${goal} ${reached ? "🎉 تم تحقيق الهدف" : `(${pctDone}%)`}</span>`;
+  if (!$(".g-fill", box)) {
+    box.innerHTML = `<span class="g-label">هدف اليوم</span><span class="g-track"><span class="g-fill"></span></span><span class="g-num"></span>`;
+  }
+  // Keep the same element so the bar grows smoothly from its previous width on every save.
+  const fill = $(".g-fill", box);
+  requestAnimationFrame(() => { fill.style.width = `${done > 0 ? Math.max(pctDone, 2) : 0}%`; });
+  $(".g-num", box).textContent = `${done} / ${goal} ${reached ? "🎉 تم تحقيق الهدف" : `(${pctDone}%)`}`;
   if (reached && S.goalShown !== new Date().toDateString()) {
     if (S.goalShown !== undefined) toast(`أحسنت! وصلت لهدف اليوم (${goal}).`, "success", 6000);
     S.goalShown = new Date().toDateString();
@@ -416,12 +526,16 @@ function outcomeAlerts(lead) {
   }
   if (o.no_answer_streak) {
     if (o.attempts_reached) {
-      out.push(`<div class="alert warn"><b>العميل لم يرد ${o.no_answer_streak} ${o.no_answer_streak <= 10 ? "مرات" : "مرة"} متتالية</b> (آخرها ${esc(o.last_at)}).
+      out.push(`<div class="alert warn"><b>العميل لم يرد ${o.no_answer_streak} ${o.no_answer_streak <= 10 ? "مرات" : "مرة"} متتالية</b>${o.last_at ? ` (آخرها ${esc(o.last_at)})` : ""}.
         <div class="actions"><button class="btn sm wa" data-oc="wa">${ICON.wa} إرسال واتساب</button>
         <button class="btn sm" data-oc="invalid">تسجيل: بيانات التواصل غير صحيحة</button></div></div>`);
     } else {
-      out.push(`<div class="alert info">لم يرد ${o.no_answer_streak === 1 ? "مرة واحدة" : `${o.no_answer_streak} مرات`} (آخرها ${esc(o.last_at)})${o.max_attempts ? ` · المحاولة ${o.no_answer_streak + 1} من ${o.max_attempts}` : ""}</div>`);
+      out.push(`<div class="alert info">لم يرد ${o.no_answer_streak === 1 ? "مرة واحدة" : `${o.no_answer_streak} مرات`} ${o.last_at ? `(آخرها ${esc(o.last_at)})` : ""}${o.max_attempts ? ` · المحاولة ${o.no_answer_streak + 1} من ${o.max_attempts}` : ""}</div>`);
     }
+  }
+  const h = o.sheet_history;
+  if (h && h.entries) {
+    out.push(`<div class="small muted sheet-hist">📝 من ملاحظات الشيت: ${h.entries} ${h.entries === 1 ? "ملاحظة سابقة" : "ملاحظات سابقة"}${h.no_answer ? ` · ${h.no_answer} منها «لم يتم الرد»` : ""}${h.last_at ? ` · آخرها <span class="ltr">${esc(h.last_at)}</span>` : ""}${o.no_answer_streak ? " (محسوبة في عدد المحاولات)" : ""}</div>`);
   }
   if ((lead.duplicates || []).length) {
     out.push(`<div class="alert warn">⚠ <b>هذا الرقم مكرر في Google Sheet:</b> ${lead.duplicates.map((d) => `صف ${d.row} — ${esc(d.company || "—")} (${esc(d.owner || "بدون مسؤول")}${d.status ? " · " + esc(d.status) : ""})`).join("، ")}</div>`);
@@ -449,12 +563,15 @@ async function askWhatsApp(lead) {
         <input type="text" inputmode="tel" id="wa-tel" class="ltr" value="${esc(nums[0] ? nums[0].raw : "")}"></label>
       ${tpls.length ? `<div class="field"><span>القالب</span><div class="row" style="gap:6px;flex-wrap:wrap">${tpls.map((tp, i) => `<button type="button" class="btn sm ${i === 0 ? "primary" : ""}" data-tpl="${i}">${esc(tp.name || "قالب " + (i + 1))}</button>`).join("")}</div></div>` : ""}
       <label class="field"><span>نص الرسالة (يمكنك تعديله)</span><textarea id="wa-text" rows="6">${esc(tpls[0] ? tpls[0].text : "")}</textarea></label>
+      <div id="wa-file"></div>
       <label class="check"><input type="checkbox" id="wa-log" ${o.log ? "checked" : ""}> تسجيل الرسالة في Odoo (Log note) وملاحظات Google Sheet</label>
+      <label class="check"><input type="checkbox" id="wa-next" ${o.auto_next ? "checked" : ""}> الانتقال للعميل التالي بعد الإرسال</label>
       <div class="small muted">سيفتح واتساب والرسالة جاهزة؛ اضغط «إرسال» داخل واتساب.</div><div id="wa-msg"></div>`,
     buttons: [{ label: "فتح واتساب", cls: "primary", onClick: (btn) => sendWhatsApp(lead, btn) }, { label: "إلغاء" }],
     onOpen: (m) => {
       let tplName = tpls[0] ? tpls[0].name : "";
       $("#wa-text", m).dataset.tpl = tplName;
+      renderWaFile(tpls[0] && tpls[0].file);
       $$("[data-num]", m).forEach((b) => b.onclick = () => {
         $$("[data-num]", m).forEach((x) => x.classList.toggle("primary", x === b));
         $("#wa-tel", m).value = nums[+b.dataset.num].raw;
@@ -464,26 +581,368 @@ async function askWhatsApp(lead) {
         const tp = tpls[+b.dataset.tpl];
         $("#wa-text", m).value = tp.text;
         $("#wa-text", m).dataset.tpl = tp.name;
+        renderWaFile(tp.file);
       });
     },
   });
 }
 
+function showWaLink(url) {
+  Modal.open({
+    title: "فتح واتساب",
+    html: `<p>المتصفح منع فتح نافذة جديدة تلقائيًا. اضغط الزر لفتح الرسالة في واتساب:</p>
+      <a class="btn wa lg" href="${esc(url)}" target="_blank" rel="noopener" id="wa-open-link">${ICON.wa} فتح واتساب</a>
+      <p class="small muted" style="margin-top:10px">لتجنب هذه الخطوة: اسمح بالنوافذ المنبثقة (Pop-ups) لهذا العنوان من شريط المتصفح.</p>`,
+    buttons: [{ label: "إغلاق" }],
+    onOpen: (m) => { $("#wa-open-link", m).onclick = () => setTimeout(() => Modal.close(), 100); },
+  });
+}
+
+// Coming back from WhatsApp on the phone may show a cached old page: reload the current customer.
+window.addEventListener("pageshow", (ev) => { if (ev.persisted) location.reload(); });
+
+/** The template's image/PDF in the WhatsApp dialog (with a switch to leave it out this time). */
+function renderWaFile(file) {
+  const box = $("#wa-file");
+  if (!box) return;
+  box.dataset.id = file ? file.id : ""; box.dataset.name = file ? file.name : "";
+  box.dataset.kind = file ? file.kind : ""; box.dataset.url = file ? file.url : "";
+  box.innerHTML = file ? `<div class="wa-file"><span class="file-chip">
+      <a class="fc-thumb" href="${esc(file.url)}" target="_blank" rel="noopener" title="عرض">${file.kind === "image" ? `<img src="${esc(file.url)}" alt="">` : "<b style='font-size:.7rem'>PDF</b>"}</a>
+      <span class="fc-name" title="${esc(file.name)}">${esc(file.name)}</span></span>
+      <label class="check" style="margin:0"><input type="checkbox" id="wa-attach" checked> إرفاق ${file.kind === "image" ? "الصورة" : "الملف"}</label></div>` : "";
+}
+
+/** The picture as PNG (the only image type browsers can put on the clipboard). */
+async function pngBlob(url) {
+  const blob = await (await fetch(url)).blob();
+  if (blob.type === "image/png") return blob;
+  const bmp = await createImageBitmap(blob);
+  const canvas = Object.assign(document.createElement("canvas"), { width: bmp.width, height: bmp.height });
+  canvas.getContext("2d").drawImage(bmp, 0, 0);
+  return new Promise((ok, fail) => canvas.toBlob((b) => b ? ok(b) : fail(new Error("png")), "image/png"));
+}
+
+/** Put the picture itself on the clipboard (WhatsApp pastes it like a screenshot). Must run inside a click. */
+async function copyPicture(url) {
+  if (S.remote || !navigator.clipboard || !window.ClipboardItem) return false;
+  try { await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob(url) })]); return true; }
+  catch (e) { return false; }
+}
+
+/** After WhatsApp opens: how to add the file (Ctrl+V on this PC, or download/share on the phone). */
+function waFileSteps(file) {
+  const what = file.kind === "image" ? "الصورة" : "ملف الـPDF";
+  const dl = `${file.url}?download=1&name=${encodeURIComponent(file.name)}`;
+  const steps = file.copied
+    ? `<div class="alert success">تم نسخ ${what} «${esc(file.name)}» ✔</div>
+       <ol class="wa-steps"><li>انتظر حتى تفتح المحادثة في واتساب والرسالة مكتوبة.</li>
+         <li>اضغط داخل المحادثة <kbd class="ltr">Ctrl</kbd>+<kbd class="ltr">V</kbd> فيظهر ${what} للإرسال.</li>
+         <li>اضغط «إرسال». إذا بقي النص في خانة الكتابة أرسله أيضًا.</li></ol>`
+    : `<ol class="wa-steps"><li>${S.remote ? "حمّل" : "افتح أو حمّل"} ${what} من الزر بالأسفل.</li>
+         <li>في محادثة واتساب اضغط 📎 (إرفاق) واختر الملف ثم «إرسال».</li></ol>`;
+  const canShare = !file.copied && navigator.canShare;
+  Modal.open({
+    title: `إرفاق ${what} في واتساب`,
+    html: steps,
+    buttons: [
+      ...(file.waUrl ? [{ label: "فتح واتساب", cls: "wa", onClick: () => window.open(file.waUrl, "_blank", "noopener") }] : []),
+      ...(!S.remote ? [{ label: file.copied ? "نسخ مرة أخرى" : `نسخ ${what}`, onClick: async () => {
+        let ok = file.kind === "image" && await copyPicture(file.url);
+        if (!ok) { try { ok = (await api("POST", `/api/attachments/${file.id}/copy`)).copied; } catch (e) { ok = false; } }
+        toast(ok ? "تم النسخ. اضغط Ctrl+V داخل محادثة واتساب." : "تعذر النسخ؛ استخدم «تحميل الملف» وأرفقه من 📎.", ok ? "success" : "warn", 6000);
+      } }] : []),
+      ...(!file.copied ? [{ label: "تحميل الملف", onClick: () => { window.location.href = dl; } }] : []),
+      ...(canShare ? [{ label: "مشاركة إلى واتساب", onClick: () => shareWaFile(file) }] : []),
+      { label: "تم", cls: "primary" },
+    ],
+  });
+}
+
+async function shareWaFile(file) {
+  try {
+    const blob = await (await fetch(file.url)).blob();
+    const f = new File([blob], file.name, { type: blob.type });
+    if (!navigator.canShare({ files: [f] })) throw new Error("share");
+    await navigator.share({ files: [f] });
+  } catch (e) {
+    if (e && e.name !== "AbortError") toast("المشاركة غير متاحة هنا؛ استخدم «تحميل الملف».", "warn");
+  }
+}
+
 async function sendWhatsApp(lead, btn) {
+  const fileBox = $("#wa-file");
+  const withFile = fileBox && fileBox.dataset.id && $("#wa-attach") && $("#wa-attach").checked;
+  // A picture is copied by this page first (still inside the click, before WhatsApp takes the focus);
+  // a PDF, or a picture the browser could not copy, is copied by the agent.
+  const pictureCopied = withFile && fileBox.dataset.kind === "image" && await copyPicture(fileBox.dataset.url);
   const body = { tel: $("#wa-tel").value.trim(), text: $("#wa-text").value, template: $("#wa-text").dataset.tpl || "",
-                 log: $("#wa-log").checked };
+                 log: $("#wa-log").checked, next: $("#wa-next").checked,
+                 ...(withFile ? { file: fileBox.dataset.id, file_name: fileBox.dataset.name, agent_copy: !pictureCopied } : {}) };
   // Open the tab now (inside the click) so the browser does not block it, then point it at WhatsApp.
   const win = S.remote ? null : window.open("about:blank", "_blank");
+  const wantNext = body.next;
   await withBusy(btn, async () => {
     let r;
     try { r = await api("POST", `/api/lead/${lead.fingerprint}/whatsapp`, body); }
     catch (e) { if (win) win.close(); $("#wa-msg").innerHTML = `<div class="alert error">${esc(e.message)}</div>`; return; }
-    if (win) win.location.href = r.url; else window.location.href = r.url;
     Modal.close();
+    if (r.next && wantNext) { render(r.next); loadFilter(); }
+    if (win) win.location.href = r.url;
+    else if (S.remote) setTimeout(() => { window.location.href = r.url; }, 150);  // phone: the WhatsApp app
+    else if (!r.file) showWaLink(r.url);  // the browser blocked the new tab: keep this page, offer a link
     const logged = r.logged && !r.dry_run ? " وتم تسجيلها في Odoo والـSheet" : r.dry_run && r.logged ? " (Dry Run: لم تُسجَّل)" : "";
-    toast(`تم فتح واتساب${logged}. بعد الإرسال سجّل النتيجة.`, "success", 6000);
     (r.warnings || []).forEach((w) => toast(w, "warn", 8000));
+    if (r.next && wantNext) toast(`تم فتح واتساب${logged}. انتقلنا للعميل التالي (العميل السابق في «المتخطَّون» لليوم).`, "success", 6000);
+    else toast(`تم فتح واتساب${logged}. بعد الإرسال سجّل النتيجة.`, "success", 6000);
+    if (r.file) waFileSteps({ ...r.file, copied: r.file.copied || pictureCopied, waUrl: !win && !S.remote ? r.url : "" });
   });
+}
+
+// ------------------------------------------------------------------ Quotation (عرض السعر – same as DS)
+const QF_ICONS = {
+  finger: '<svg viewBox="0 0 24 24"><path d="M12 11c0 3.5-1 6.5-2.5 9"/><path d="M8.5 5.5A6 6 0 0 1 18 10c0 2-.2 4-.7 6"/><path d="M6 8.5A6 6 0 0 0 6 10c0 2.5-.5 4.5-1.5 6"/><path d="M15 11c0 3-.5 6-1.5 9"/><path d="M9 11a3 3 0 0 1 6 0"/></svg>',
+  face: '<svg viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2"/><path d="M16 4h2a2 2 0 0 1 2 2v2"/><path d="M20 16v2a2 2 0 0 1-2 2h-2"/><path d="M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M9 10h.01"/><path d="M15 10h.01"/><path d="M9.5 15a3.5 3.5 0 0 0 5 0"/></svg>',
+  voice: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>',
+};
+const qNum = (el) => { const n = parseFloat(String((el && el.value) || "").replace(/,/g, "").replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d))); return isNaN(n) ? 0 : n; };
+const qFmt = (n) => { const r = Math.round(n * 100) / 100; return r.toLocaleString("en-US", { minimumFractionDigits: r % 1 ? 2 : 0, maximumFractionDigits: 2 }); };
+const qMonths = (n) => n === 1 ? "شهر واحد" : n === 2 ? "شهران" : (n >= 3 && n <= 10 ? n + " أشهر" : n + " شهرًا");
+const qDuration = (annual, n) => { n = Math.max(1, n); return annual ? (n === 1 ? "سنة واحدة" : n === 2 ? "سنتان" : n <= 10 ? n + " سنوات" : n + " سنة")
+  : (n === 1 ? "شهر واحد" : n === 2 ? "شهران" : n <= 10 ? n + " أشهر" : n + " شهرًا"); };
+
+async function askQuote(lead) {
+  let o;
+  // A customer from the Odoo search has no sheet row: the window is the same, the result goes to Odoo only.
+  const m0 = lead.manualOdoo;
+  try {
+    o = m0
+      ? await api("POST", "/api/manual/quote", { odoo_id: m0.id, company_name: m0.company_name || m0.name || "", contact_name: m0.contact_name || "",
+          email: m0.email || "", phone: m0.phone || "", mobile: m0.mobile || "" })
+      : await api("GET", `/api/lead/${lead.fingerprint}/quote`);
+  } catch (e) { toast(e.message, "error"); return; }
+  const d = o.defaults, nums = o.numbers || [];
+  const keys = { whatsapp: uuid(), email: uuid() };  // one save per channel; a double click replays the same key
+  const seg = (name, items, cur) => `<div class="qf-seg" role="radiogroup">${items.map(([v, l]) =>
+    `<label><input type="radio" name="${name}" value="${v}" ${String(cur) === String(v) ? "checked" : ""}>${l}</label>`).join("")}</div>`;
+  const opt = (name, ic, title, sub, on, fixed) => `<label class="qf-opt"><input type="checkbox" ${fixed ? "checked disabled" : `id="q-${name}" ${on ? "checked" : ""}`}>
+    <span class="ic">${QF_ICONS[ic]}</span><span><b>${title}</b><span>${sub}</span></span><span class="chk"></span></label>`;
+  const html = `
+    ${o.dry_run ? '<div class="alert warn">Dry Run مفعّل: سيفتح واتساب / البريد، لكن نتيجة «تم إرسال عرض السعر» لن تُكتب في Odoo أو Google Sheet.</div>' : ""}
+    ${o.company_missing.length ? `<div class="alert info">بيانات منشأتكم في ملف العرض ناقصة (${esc(o.company_missing.join("، "))}). أكملها من: الإعدادات ← عرض السعر.</div>` : ""}
+    <div class="qf-layout">
+    <form id="quoteForm" autocomplete="off" onsubmit="return false">
+      <section class="qf-panel"><h3>العميل</h3>
+        <div class="qf-grid">
+          <label class="field span2"><span>اسم المنشأة *</span><input type="text" id="q-company" value="${esc(d.company_name)}" required></label>
+          <label class="field"><span>جهة الاتصال (عناية)</span><input type="text" id="q-contact" value="${esc(d.contact_name)}"></label>
+          <label class="field"><span>صالح حتى</span><input type="date" id="q-valid" value="${esc(d.valid_until)}"></label>
+          <label class="field"><span>البريد الإلكتروني</span><input type="text" inputmode="email" id="q-email" class="ltr" value="${esc(d.email)}"></label>
+          <label class="field"><span>الجوال (واتساب)</span><input type="text" id="q-mobile" class="ltr" inputmode="tel" value="${esc(d.mobile)}" placeholder="05xxxxxxxx"></label>
+          <label class="field span2"><span>الباقة</span><select id="q-package">${o.packages.map((p) => `<option ${p === d.package_name ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>
+            <span class="qf-hint">الشهرية والسنوية تضبط نوع الاشتراك تلقائيًا.</span></label>
+        </div>
+        ${nums.length > 1 ? `<div class="row" style="gap:6px;margin-top:8px">${nums.map((n, i) => `<button type="button" class="btn sm ${i === 0 ? "primary" : ""}" data-qnum="${i}">${esc(n.label)}: <span class="ltr">${esc(n.raw)}</span></button>`).join("")}</div>` : ""}
+      </section>
+      <section class="qf-panel"><h3>التحقق من الهوية</h3>
+        <p class="qf-hint">اختر التقنيات المشمولة في العرض — تظهر في ملف PDF كمشمولة / غير مشمولة.</p>
+        <div class="qf-options">${opt("finger", "finger", "بصمة الإصبع", "أساسية في كل عرض", true, true)}${opt("face", "face", "بصمة الوجه", "التعرّف على الوجه عند التسجيل", d.face)}${opt("voice", "voice", "بصمة الصوت", "التحقق من الهوية ببصمة الصوت", d.voice)}</div>
+      </section>
+      <section class="qf-panel"><h3>الاشتراك والتسعير</h3>
+        ${seg("q-cycle", Object.entries(o.billing_cycles), d.billing_cycle)}
+        <div class="qf-grid" style="margin-top:12px">
+          <label class="field"><span>عدد الموظفين *</span><input type="number" min="1" id="q-emp" value="${d.employee_count}"></label>
+          <label class="field"><span>عدد المستخدمين</span><input type="number" min="0" id="q-users" value="${d.users_count}"></label>
+          <label class="field"><span id="q-period-label">عدد السنوات</span><input type="number" min="1" max="120" id="q-periods" value="${d.period_count}"></label>
+          <label class="field"><span>شهور إضافية مجانًا (عرض)</span><input type="number" min="0" max="60" id="q-bonus" value="${d.bonus_months}"></label>
+          <div class="qf-vatmode span4"><span class="qf-vatmode-q">سعر الموظف اللي بتدخله:</span>
+            ${seg("q-inc", [["1", "شامل الضريبة"], ["0", 'قبل الضريبة <small>(تُضاف <span class="vat-r">15</span>%)</small>']], d.prices_include_vat ? "1" : "0")}</div>
+          <label class="field"><span id="q-price-label">سعر الموظف سنويًا (ر.س)</span><input type="number" step="0.01" min="0" id="q-price" value="${d.price_per_employee}"></label>
+          <label class="field"><span>نسبة الضريبة %</span><input type="number" step="0.01" min="0" max="100" id="q-vat" value="${d.vat_rate}"></label>
+          <label class="field span2 qf-total-field" id="q-total-wrap"><span>الإجمالي شامل الضريبة (ر.س)</span>
+            <input type="number" step="0.01" min="0" id="q-total"><button type="button" class="reset" id="q-total-reset">حساب تلقائي</button></label>
+        </div>
+        <p class="qf-hint">يُحسب الإجمالي تلقائيًا من (عدد الموظفين × سعر الموظف × المدة). ولو عدّلت الإجمالي يدويًا، يُعاد حساب سعر الموظف تلقائيًا.</p>
+        <label class="field"><span>ملاحظة تظهر في العرض (اختياري)</span><textarea id="q-notes" rows="2" placeholder="مثال: السعر يشمل التدريب والتهيئة الأولية.">${esc(d.notes)}</textarea></label>
+      </section>
+    </form>
+    <aside class="qf-side">
+      <div class="qf-sum">
+        <div class="qf-sum-head"><div class="row between"><small>الإجمالي شامل الضريبة</small><span class="qf-badge" id="s-duration">—</span></div>
+          <div class="big"><span id="s-total" class="ltr">0</span><span>ر.س</span></div></div>
+        <details class="qf-sum-more" open><summary>تفاصيل الحساب</summary>
+          <div class="qf-mode-note" id="s-mode">—</div>
+          <div class="qf-sum-row"><span>سعر الموظف قبل الضريبة</span><b id="s-price-ex">0</b></div>
+          <div class="qf-sum-row"><span>سعر الموظف شامل الضريبة</span><b id="s-price-inc">0</b></div>
+          <div class="qf-sum-row"><span>عدد الموظفين × المدة</span><b id="s-units">0</b></div>
+          <div class="qf-calc">
+            <div><span>المبلغ قبل الضريبة</span><b id="s-sub">0</b></div>
+            <div class="plus"><span>+ ضريبة القيمة المضافة (<span class="vat-r">15</span>%)</span><b id="s-vat">0</b></div>
+            <div class="eq"><span>= الإجمالي شامل الضريبة</span><b id="s-total2">0</b></div>
+          </div></details>
+        <div class="qf-sum-actions"><button type="button" class="btn" id="q-preview">${ICON.open} معاينة / حفظ PDF</button></div>
+      </div>
+      <div class="qf-sum qf-send">
+        <div class="qf-send-h">الإرسال</div>
+        <label class="field"><span>نص الرسالة (يتحدث مع الحسبة، ويمكنك تعديله)</span><textarea id="q-message" rows="8"></textarea></label>
+        <div class="qf-hint">واتساب والبريد يفتحان والرسالة جاهزة. أرفق ملف PDF بنفسك بعد حفظه من «معاينة».</div>
+        <div class="row" style="gap:8px;margin-top:10px">
+          <button type="button" class="btn wa" id="q-send-wa">${ICON.wa} إرسال واتساب</button>
+          <button type="button" class="btn primary" id="q-send-email">${ICON.email} إرسال بالإيميل</button>
+        </div>
+        <div class="qf-hint" style="margin-top:8px">بعد الإرسال تُحفظ النتيجة «تم إرسال عرض السعر» تلقائيًا في Odoo وGoogle Sheet.</div>
+        <div id="q-msg"></div>
+      </div>
+    </aside></div>`;
+  Modal.open({ title: "إرسال عرض السعر", wide: true, html, buttons: [{ label: "إغلاق" }], onOpen: (m) => bindQuote(m, lead, o, keys) });
+}
+
+function bindQuote(m, lead, o, keys) {
+  const g = (id) => $("#" + id, m);
+  const emp = g("q-emp"), periods = g("q-periods"), bonus = g("q-bonus"), price = g("q-price"), vat = g("q-vat"), total = g("q-total");
+  const radio = (name) => (($(`input[name="${name}"]:checked`, m) || {}).value);
+  const annual = () => (radio("q-cycle") || "annual") === "annual";
+  const incOn = () => (radio("q-inc") || "1") === "1";
+  let mode = o.defaults.total_mode || "auto";
+  let msgEdited = false;
+
+  function labels() {
+    g("q-period-label").textContent = annual() ? "عدد السنوات" : "عدد الأشهر";
+    g("q-price-label").textContent = (annual() ? "سعر الموظف سنويًا" : "سعر الموظف شهريًا") + (incOn() ? " — شامل الضريبة" : " — قبل الضريبة") + " (ر.س)";
+  }
+  // Same calculation as DS quote_form.html (the server recomputes it when sending).
+  function calc(fromTotal) {
+    const units = Math.max(1, qNum(emp)) * Math.max(1, qNum(periods));
+    const rate = qNum(vat) / 100, inc = incOn();
+    let t, sub;
+    if (mode === "manual") {
+      t = qNum(total); sub = rate ? t / (1 + rate) : t;
+      if (fromTotal) price.value = (Math.round(((inc ? t : sub) / units) * 100) / 100).toFixed(2).replace(/\.00$/, "");
+    } else {
+      const gross = units * qNum(price);
+      if (inc) { t = gross; sub = rate ? t / (1 + rate) : t; } else { sub = gross; t = sub * (1 + rate); }
+      total.value = (Math.round(t * 100) / 100).toString();
+    }
+    const yrs = annual(), n = Math.max(1, qNum(periods));
+    const baseMonths = yrs ? n * 12 : n, b = Math.max(0, Math.floor(qNum(bonus)));
+    const prev = g("s-total").textContent;
+    g("s-total").textContent = qFmt(t);
+    if (prev !== "0" && prev !== qFmt(t)) { const el = g("s-total"); el.classList.remove("qf-flash"); void el.offsetWidth; el.classList.add("qf-flash"); }
+    g("s-sub").textContent = qFmt(sub) + " ر.س";
+    g("s-vat").textContent = qFmt(t - sub) + " ر.س";
+    g("s-total2").textContent = qFmt(t) + " ر.س";
+    const per = yrs ? " / سنة" : " / شهر", p = qNum(price), pct = qFmt(qNum(vat));
+    const pEx = inc ? (rate ? p / (1 + rate) : p) : p, pInc = inc ? p : p * (1 + rate);
+    g("s-price-ex").textContent = qFmt(pEx) + " ر.س" + per;
+    g("s-price-inc").textContent = qFmt(pInc) + " ر.س" + per;
+    g("s-units").textContent = qFmt(Math.max(1, qNum(emp))) + " موظف × " + (yrs ? (n === 1 ? "سنة" : qFmt(n) + " سنوات") : (n === 1 ? "شهر" : qFmt(n) + " أشهر"));
+    $$(".vat-r", m).forEach((x) => { x.textContent = pct; });
+    const note = g("s-mode");
+    if (mode === "manual") { note.className = "qf-mode-note"; note.textContent = "الإجمالي مُدخل يدويًا، وسعر الموظف محسوب منه تلقائيًا."; }
+    else if (inc) { note.className = "qf-mode-note"; note.textContent = "السعر المُدخل شامل الضريبة: الضريبة (" + pct + "%) محسوبة من داخله، والإجمالي = عدد الموظفين × السعر."; }
+    else { note.className = "qf-mode-note ex"; note.textContent = "السعر المُدخل قبل الضريبة: تُضاف ضريبة " + pct + "% فوقه، فيصبح سعر الموظف " + qFmt(pInc) + " ر.س."; }
+    g("s-duration").textContent = (yrs ? "سنوي" : "شهري") + " • " + qMonths(baseMonths) + (b ? " + " + qMonths(b) + " مجانًا" : "");
+    g("q-total-wrap").classList.toggle("manual", mode === "manual");
+    if (!msgEdited) g("q-message").value = shareText(t);
+  }
+  // Same text as DS _quote_share_text (+ employees, duration and the bank block so the IBAN can be copied from the chat).
+  function shareText(t) {
+    const greet = g("q-contact").value.trim() || g("q-company").value.trim();
+    const n = Math.max(1, qNum(periods)), b = Math.max(0, Math.floor(qNum(bonus)));
+    return [`السلام عليكم ${greet}،`, "", `يسعدنا مشاركتكم عرض سعر نظام ${o.product || "رصد التواجد"}.`,
+      `عدد الموظفين: ${qFmt(Math.max(1, qNum(emp)))}`, `المدة: ${qDuration(annual(), n)}${b ? " + " + qMonths(b) + " مجانًا" : ""}`,
+      `الإجمالي: ${qFmt(t)} ر.س شامل الضريبة.`, ...((o.bank_lines || []).length ? ["", ...o.bank_lines] : []), "", "نسعد بخدمتكم،", (S.settings && S.settings.quote_company_name) || (S.settings && S.settings.agent_owner) || ""].join("\n");
+  }
+  function body() {
+    return {
+      company_name: g("q-company").value.trim(), contact_name: g("q-contact").value.trim(), email: g("q-email").value.trim(),
+      mobile: g("q-mobile").value.trim(), package_name: g("q-package").value, face: g("q-face").checked, voice: g("q-voice").checked,
+      employee_count: Math.max(1, Math.floor(qNum(emp))), users_count: Math.max(0, Math.floor(qNum(g("q-users")))),
+      billing_cycle: annual() ? "annual" : "monthly", period_count: Math.max(1, Math.floor(qNum(periods))),
+      bonus_months: Math.max(0, Math.floor(qNum(bonus))), price_per_employee: qNum(price), vat_rate: qNum(vat),
+      prices_include_vat: incOn(), total_mode: mode, total: mode === "manual" ? qNum(total) : null,
+      valid_until: g("q-valid").value || null, notes: g("q-notes").value.trim(),
+    };
+  }
+
+  [emp, periods, price, vat, bonus].forEach((el) => el.addEventListener("input", () => { if (el === price) mode = "auto"; calc(mode === "manual"); }));
+  [g("q-company"), g("q-contact")].forEach((el) => el.addEventListener("input", () => calc(false)));
+  $$('input[name="q-inc"]', m).forEach((r) => r.addEventListener("change", () => { mode = "auto"; labels(); calc(false); }));
+  $$('input[name="q-cycle"]', m).forEach((r) => r.addEventListener("change", () => { labels(); calc(false); }));
+  g("q-package").addEventListener("change", (ev) => {
+    const want = ev.target.value === "الباقة الشهرية" ? "monthly" : ev.target.value === "الباقة السنوية" ? "annual" : null;
+    const r = want && $(`input[name="q-cycle"][value="${want}"]`, m);
+    if (r && !r.checked) { r.checked = true; r.dispatchEvent(new Event("change", { bubbles: true })); }
+  });
+  total.addEventListener("input", () => { mode = "manual"; calc(true); });
+  g("q-total-reset").addEventListener("click", () => { mode = "auto"; calc(false); });
+  g("q-message").addEventListener("input", () => { msgEdited = true; });
+  $$("[data-qnum]", m).forEach((b) => b.onclick = () => {
+    $$("[data-qnum]", m).forEach((x) => x.classList.toggle("primary", x === b));
+    g("q-mobile").value = o.numbers[+b.dataset.qnum].raw;
+  });
+  g("q-preview").onclick = (ev) => quotePreview(ev.currentTarget, body());
+  g("q-send-wa").onclick = (ev) => sendQuote(lead, ev.currentTarget, "whatsapp", body, keys);
+  g("q-send-email").onclick = (ev) => sendQuote(lead, ev.currentTarget, "email", body, keys);
+  labels(); calc(false);
+}
+
+function quoteCheck(b) {
+  if (!b.company_name) return "اكتب اسم المنشأة.";
+  if (!(b.employee_count >= 1)) return "عدد الموظفين لازم يكون 1 أو أكثر.";
+  return "";
+}
+
+/** Opens the DS two-page A4 quotation; its «حفظ PDF» button uses the browser's Save as PDF. */
+async function quotePreview(btn, b) {
+  const err = quoteCheck(b);
+  if (err) { toast(err, "warn"); return; }
+  const win = window.open("about:blank", "_blank");
+  await withBusy(btn, async () => {
+    try {
+      const res = await fetch("/api/quote/preview", { method: "POST", headers: { "X-KLA": "1", "Content-Type": "application/json" }, body: JSON.stringify(b) });
+      if (!res.ok) { let e = {}; try { e = (await res.json()).error || {}; } catch (x) { /* not JSON */ } throw new Error(e.message || "تعذر تجهيز المعاينة."); }
+      const html = await res.text();
+      if (!win) { toast("المتصفح منع فتح نافذة المعاينة؛ اسمح بالنوافذ المنبثقة لهذا الموقع.", "warn", 8000); return; }
+      win.document.open(); win.document.write(html); win.document.close();
+    } catch (e) { if (win) win.close(); toast(e.message, "error"); }
+  });
+}
+
+async function sendQuote(lead, btn, channel, getBody, keys) {
+  const b = getBody();
+  const err = quoteCheck(b);
+  if (err) { toast(err, "warn"); return; }
+  if (channel === "whatsapp" && !b.mobile) { toast("اكتب رقم الجوال (واتساب).", "warn"); return; }
+  if (channel === "email" && !b.email) { toast("اكتب البريد الإلكتروني للعميل.", "warn"); return; }
+  if (S.busy) return;
+  S.busy = true;
+  const message = $("#q-message").value;
+  // WhatsApp opens in its own tab now (inside the click) so the browser does not block it.
+  const win = channel === "whatsapp" && !S.remote ? window.open("about:blank", "_blank") : null;
+  try {
+    await withBusy(btn, async () => {
+      let r;
+      try {
+        const m0 = lead.manualOdoo;
+        const url = m0 ? `/api/manual/${m0.id}/quote/send` : `/api/lead/${lead.fingerprint}/quote/send`;
+        r = await api("POST", url, { ...b, channel, tel: b.mobile, email_to: b.email, message, idempotency_key: keys[channel],
+          manual_phone: m0 ? (m0.phone || m0.mobile || b.mobile || "") : "" });
+      } catch (e) { if (win) win.close(); $("#q-msg").innerHTML = `<div class="alert error" style="margin-top:10px">${esc(e.message)}</div>`; return; }
+      if (win) win.location.href = r.url; else window.location.href = r.url;
+      Modal.close();
+      const res = r.result || {};
+      const label = channel === "whatsapp" ? "واتساب" : "البريد";
+      if (res.duplicate && !res.dry_run) {
+        toast(`تم فتح ${label}. نتيجة «تم إرسال عرض السعر» سُجِّلت لهذا العميل قبل قليل؛ لم تتكرر الكتابة في Odoo وGoogle Sheet.`, "warn", 9000);
+        return;
+      }
+      if (res.dry_run) { showPreview(res, `Dry Run — تم فتح ${label}، ولم يتم تعديل Odoo أو Google Sheet`, () => afterSave(res)); return; }
+      toast(`تم فتح ${label} بعرض السعر (${r.total_text} ر.س). ${res.message || ""}`, res.status === "done" ? "success" : "warn", 7000);
+      (res.warnings || []).forEach((w) => toast(w, "warn", 8000));
+      afterSave(res);
+    });
+  } finally { S.busy = false; }
 }
 
 async function toggleFilter(i) {
@@ -500,6 +959,7 @@ async function toggleFilter(i) {
     if (sameLead && (resultOpen() || S.call.startedAt)) renderStats(payload.stats);  // keep the open result panel
     else if (!S.manual) render(payload);
     else renderStats(payload.stats);
+    if (payload.resumed) toast(`رجعناك لآخر عميل وصلت له في هذه الحالات: ${payload.resumed.company} (${payload.resumed.index} من ${payload.resumed.total})`, "info", 6000);
     toast(`سيتم البحث عن: ${opts.filter((o) => o.selected).map((o) => o.empty ? "فارغة" : o.value).join("، ")} (${payload.stats.pending} عميل)`, "info", 3500);
   } catch (e) {
     toast(e.message, "error");
@@ -515,10 +975,14 @@ function renderFatal(e, retry) {
 function render(payload) {
   S.payload = payload;
   S.lead = payload.lead;
+  S.position = payload.position || S.position || null;
+  if (payload.bookmarks) S.filter.marks = payload.bookmarks;
   renderStats(payload.stats);
   renderBanner(payload.stats);
   renderSession(payload.session);
+  renderMarks();
   $("#global-msg").innerHTML = (payload.warnings || []).map((w) => `<div class="alert warn">${esc(w)}</div>`).join("");
+  (payload.notices || []).forEach((n) => toast(n, "success", 7000));
   $("#result-card").classList.add("hidden");
   if (payload.done || !payload.lead) { Live.watch(null); return renderDone(); }
   renderLead(payload.lead);
@@ -578,18 +1042,22 @@ function renderLead(lead) {
   $("#lead-card").innerHTML = `
     <div class="lead-hero"><div class="lead-head">
       <div class="lead-title"><div class="avatar">${initials(lead.company_name)}</div><div style="min-width:0">
-        <div class="row small" style="gap:6px"><span class="badge blue">صف ${lead.sheet_row} (مرجع فقط)</span>${statusBadge(lead.followup_status)}
+        <div class="row small" style="gap:6px">${posBadge()}${lead.whatsapp ? `<span class="badge wa-sent" title="آخر رسالة واتساب من الـAgent${lead.whatsapp.template ? " — قالب: " + esc(lead.whatsapp.template) : ""} (${lead.whatsapp.count} رسالة)">✉ واتساب ${esc(lead.whatsapp.last_at)}</span>` : ""}<span class="badge blue">صف ${lead.sheet_row} (مرجع فقط)</span>${statusBadge(lead.followup_status)}
           ${o.stage ? `<span class="badge indigo">${esc(o.stage)}</span>` : ""}</div>
         <h2 class="lead-name">${esc(lead.company_name || "(بدون اسم)")}</h2>
-        <div class="lead-phone"><span class="ltr">${esc(lead.phone)}</span>
+        <div class="lead-phone">${(() => {
+          const ph = leadPhone(lead);
+          if (!ph.value) return '<span class="badge red">لا يوجد رقم جوال</span>';
+          return `<span class="ltr">${esc(ph.value)}</span>${ph.from === "odoo" ? '<span class="badge amber" title="خلية «رقم الجوال» فارغة في Google Sheet؛ الرقم من Odoo">من Odoo · فارغ في الـSheet</span>' : ""}`;
+        })()}
           <button class="icon-btn" id="btn-copy" title="نسخ الرقم (P)">${ICON.copy}</button>${phoneBadge(lead.phone_check)}</div></div></div>
     </div></div>
     <div class="lead-body">
     <div class="info-grid">
       <div class="info"><div class="k">المصدر في Google Sheet</div><div class="v">${orDash(lead.sheet_source)}</div></div>
-      <div class="info"><div class="k">Source من Odoo</div><div class="v">${orDash(o.source)}</div></div>
-      <div class="info"><div class="k">Medium</div><div class="v">${orDash(o.medium)}</div></div>
-      <div class="info"><div class="k">Campaign</div><div class="v">${orDash(o.campaign)}</div></div>
+      <div class="info"><div class="k">UTM Source من Odoo</div><div class="v">${orDash(o.utm_source)}</div></div>
+      <div class="info"><div class="k">Medium (نوع النظام)</div><div class="v">${orDash(o.utm_medium || o.medium)}</div></div>
+      <div class="info"><div class="k">UTM Campaign</div><div class="v">${orDash(o.utm_campaign || o.campaign)}</div></div>
       <div class="info"><div class="k">حالة المتابعة الحالية</div><div class="v">${orDash(lead.followup_status)}</div></div>
       <div class="info"><div class="k">ربط المصدر</div><div class="v">${sourceBadge(lead)}</div></div>
       <div class="info wide"><div class="k">آخر ملاحظة في Google Sheet</div><div class="v note-box">${orDash(lead.last_note)}</div></div>
@@ -603,12 +1071,17 @@ function renderLead(lead) {
     <div class="action-bar">
       <button class="btn call" id="btn-call">${PHONE_ICON} اتصال الآن <kbd>C</kbd></button>
       <button class="btn wa" id="btn-wa">${ICON.wa} واتساب <kbd>W</kbd></button>
+      <button class="btn quote" id="btn-quote">${ICON.quote} إرسال عرض السعر <kbd>Q</kbd></button>
       <button class="btn primary" id="btn-open">${ICON.open} فتح في Odoo <kbd>O</kbd></button>
       <button class="btn" id="btn-result">${ICON.result} تسجيل النتيجة <kbd>R</kbd></button>
       <button class="btn" id="btn-research">${ICON.search} إعادة البحث <kbd>F</kbd></button>
       <button class="btn" id="btn-refresh">${ICON.refresh} تحديث <kbd>U</kbd></button>
       <span class="spacer"></span>
       <button class="btn ghost" id="btn-skip">${ICON.skip} تخطي مؤقتًا <kbd>S</kbd></button>
+      <button class="btn ghost" id="btn-pin" title="حفظ مكانك في هذه الحالات للرجوع له لاحقًا (K)">📌 حفظ مكاني <kbd>K</kbd></button>
+      <span class="step-nav">
+        <button class="btn" id="btn-step-prev" title="العميل السابق بالحالات المختارة (B)">‹ السابق <kbd>B</kbd></button>
+        <button class="btn primary" id="btn-step-next" title="العميل التالي بالحالات المختارة — لا يُسجَّل شيء (N)">التالي › <kbd>N</kbd></button></span>
     </div>`;
   renderMatch(lead);
   const fp = lead.fingerprint;
@@ -616,12 +1089,40 @@ function renderLead(lead) {
   $("#btn-copy").onclick = copyPhone;
   $("#btn-call").onclick = (ev) => startCall(ev.currentTarget);
   $("#btn-wa").onclick = () => askWhatsApp(lead);
+  $("#btn-quote").onclick = (ev) => withBusy(ev.currentTarget, () => askQuote(lead));
   bindOutcomeButtons(lead);
   $("#btn-open").onclick = (ev) => withBusy(ev.currentTarget, () => openInOdoo(fp));
   $("#btn-research").onclick = () => searchOdoo();
   $("#btn-refresh").onclick = (ev) => withBusy(ev.currentTarget, () => refreshAll(fp));
   $("#btn-skip").onclick = () => askSkip(fp);
+  $("#btn-pin").onclick = askPin;
+  $("#btn-step-next").onclick = (ev) => stepLead(1, ev.currentTarget);
+  $("#btn-step-prev").onclick = (ev) => stepLead(-1, ev.currentTarget);
   $("#btn-result").onclick = () => openResultPanel();
+}
+
+function posBadge() {
+  const p = S.position;
+  if (!p || !p.total) return "";
+  return p.in_queue ? `<span class="badge indigo" title="ترتيبه بين العملاء بالحالات المختارة">${p.index} من ${p.total}</span>`
+    : `<span class="badge" title="العميل ليس ضمن الحالات المختارة">خارج الفلتر · ${p.total} بالانتظار</span>`;
+}
+
+/** «التالي / السابق»: browse the queue of the selected statuses; nothing is written anywhere. */
+async function stepLead(direction, btn) {
+  if (!S.lead || S.stepping) return;
+  if (resultOpen()) { toast("أغلق لوحة النتيجة أولًا (Esc) أو احفظها.", "warn"); return; }
+  if (S.call.startedAt) stopCall();
+  S.stepping = true;
+  try {
+    const run = async () => {
+      const r = await api("POST", `/api/lead/${S.lead.fingerprint}/step?direction=${direction}`);
+      render(r);
+      (r.warnings || []).forEach((w) => toast(w, "info", 3000));
+    };
+    if (btn) await withBusy(btn, run); else await run();
+  } catch (e) { toast(e.message, "error"); }
+  finally { S.stepping = false; }
 }
 
 function sourceBadge(lead) {
@@ -629,7 +1130,7 @@ function sourceBadge(lead) {
   if (!lead.odoo) return '<span class="muted">بانتظار Odoo</span>';
   if (s.mapped) return `<span class="badge green">مربوط → ${esc(s.sheet_value)}</span>`;
   if (s.odoo_value) return `<span class="badge amber">المصدر غير مربوط</span>`;
-  return '<span class="muted">لا يوجد Source في Odoo</span>';
+  return '<span class="muted">لا يوجد UTM Source في Odoo</span>';
 }
 
 function renderMatch(lead) {
@@ -638,29 +1139,35 @@ function renderMatch(lead) {
   const st = lead.match_status;
   if (st === "matched") {
     area.innerHTML = `<div class="alert success">تمت المطابقة مع Odoo: <b>${esc((lead.odoo || {}).name || "")}</b>
-      ${lead.odoo && lead.odoo.salesperson ? ` · المسؤول: ${esc(lead.odoo.salesperson)}` : ""}</div>`;
+      ${lead.odoo && lead.odoo.salesperson ? ` · المسؤول: ${esc(lead.odoo.salesperson)}` : ""}
+      <button class="linklike" id="btn-link" title="ربط بعميل آخر في Odoo (L)">تغيير العميل المربوط</button></div>`;
+    $("#btn-link").onclick = () => askLinkOdoo(lead);
   } else if (st === "multiple" && WEAK_MATCH.includes(lead.match_strategy)) {
     area.innerHTML = `<div class="alert error"><b>هذا العميل غير موجود في Odoo</b>
       <div class="small">لا يوجد Lead بنفس رقم الجوال أو نفس اسم المنشأة. وجدنا ${(lead.candidates || []).length} ${(lead.candidates || []).length > 2 ? "أسماء مشابهة" : "اسم مشابه"} فقط — تأكد أنه ليس منها، أو أضفه إلى Odoo.</div>
       <div class="actions"><button class="btn primary sm" id="btn-create">${ICON.plus} إضافة العميل إلى Odoo <kbd>A</kbd></button>
-      <button class="btn sm" id="btn-choose">عرض الأسماء المشابهة</button><button class="btn sm" id="btn-skip2">تخطي العميل</button></div></div>`;
+      <button class="btn sm" id="btn-link">🔗 ربط بعميل في Odoo <kbd>L</kbd></button><button class="btn sm" id="btn-choose">عرض الأسماء المشابهة</button><button class="btn sm" id="btn-skip2">تخطي العميل</button></div></div>`;
     $("#btn-create").onclick = () => askCreateLead(lead);
+    $("#btn-link").onclick = () => askLinkOdoo(lead);
     $("#btn-choose").onclick = () => chooseCandidate(lead);
     $("#btn-skip2").onclick = () => askSkip(lead.fingerprint);
   } else if (st === "multiple") {
     area.innerHTML = `<div class="alert warn"><b>وجدنا أكثر من عميل محتمل في Odoo.</b> لن يتم الاختيار تلقائيًا.
       <div class="actions"><button class="btn primary sm" id="btn-choose">اختيار العميل الصحيح</button>
-      <button class="btn sm" id="btn-create">${ICON.plus} ليس منهم؟ إضافته كعميل جديد</button></div></div>`;
+      <button class="btn sm" id="btn-link">🔗 ربط بعميل في Odoo <kbd>L</kbd></button><button class="btn sm" id="btn-create">${ICON.plus} ليس منهم؟ إضافته كعميل جديد</button></div></div>`;
+    $("#btn-link").onclick = () => askLinkOdoo(lead);
     $("#btn-choose").onclick = () => chooseCandidate(lead);
     $("#btn-create").onclick = () => askCreateLead(lead);
   } else if (st === "not_found") {
     area.innerHTML = `<div class="alert error"><b>هذا العميل غير موجود في Odoo</b>
-      <div class="small">لم نجد Lead بنفس رقم الجوال أو اسم المنشأة. يمكنك إضافته الآن إلى Odoo، أو البحث باسم أو رقم آخر.</div>
-      <div class="actions"><button class="btn primary sm" id="btn-create">${ICON.plus} إضافة العميل إلى Odoo <kbd>A</kbd></button></div>
+      <div class="small">لم نجد Lead بنفس رقم الجوال أو اسم المنشأة. إذا كان موجودًا في Odoo باسم أو رقم آخر اربطه به، وإلا أضفه الآن.</div>
+      <div class="actions"><button class="btn primary sm" id="btn-create">${ICON.plus} إضافة العميل إلى Odoo <kbd>A</kbd></button>
+      <button class="btn sm" id="btn-link">🔗 ربط بعميل في Odoo <kbd>L</kbd></button></div>
       <div class="row" style="margin-top:10px"><input type="text" id="custom-q" placeholder="بحث باسم أو رقم آخر" style="max-width:320px">
       <button class="btn sm" id="btn-re">إعادة البحث</button><button class="btn sm" id="btn-crm">فتح CRM</button>
       <button class="btn sm" id="btn-skip2">تخطي العميل</button></div></div>`;
     $("#btn-create").onclick = () => askCreateLead(lead);
+    $("#btn-link").onclick = () => askLinkOdoo(lead);
     $("#btn-re").onclick = () => searchOdoo($("#custom-q").value);
     $("#btn-crm").onclick = openCrm;
     $("#btn-skip2").onclick = () => askSkip(lead.fingerprint);
@@ -813,10 +1320,11 @@ async function openCrm() {
 
 function candidateTable(cands, btnLabel) {
   return `<div class="table-wrap"><table class="table"><thead><tr><th>Company</th><th>Phone</th><th>Mobile</th>
-    <th>Salesperson</th><th>Source</th><th>Lead Status</th><th></th></tr></thead><tbody>
+    <th>Salesperson</th><th>Medium (نوع النظام)</th><th>UTM Source</th><th>Lead Status</th><th></th></tr></thead><tbody>
     ${cands.map((c, i) => `<tr><td><b>${esc(c.company_name || c.name)}</b>${c.company_name && c.name && c.name !== c.company_name ? `<div class="small muted">${esc(c.name)}</div>` : ""}</td>
       <td class="ltr">${orDash(c.phone)}</td><td class="ltr">${orDash(c.mobile)}</td><td>${orDash(c.salesperson)}</td>
-      <td>${orDash([c.source, c.medium].filter(Boolean).join(" / "))}</td><td>${orDash(c.stage)}${c.active === false ? ' <span class="badge red">مؤرشف</span>' : ""}</td>
+      <td>${(c.utm_medium || c.medium) ? `<span class="badge indigo">${esc(c.utm_medium || c.medium)}</span>` : '<span class="muted">—</span>'}</td>
+      <td>${orDash(c.utm_source || c.source)}</td><td>${orDash(c.stage)}${c.active === false ? ' <span class="badge red">مؤرشف</span>' : ""}</td>
       <td><button class="btn primary sm" data-i="${i}">${btnLabel}${i < 9 ? ` <kbd>${i + 1}</kbd>` : ""}</button></td></tr>`).join("")}
     </tbody></table></div>`;
 }
@@ -843,6 +1351,55 @@ function chooseCandidate(lead) {
       Modal.close();
       await leadAction(`/api/lead/${lead.fingerprint}/select`, { odoo_id: c.id, ui_index: c.ui_index, ui_query: c.ui_query || "" }, "تم اختيار العميل");
     })),
+  });
+}
+
+// ------------------------------------------------------ link to a customer found in Odoo
+/** «ربط بعميل في Odoo»: search Odoo by any name or number and link the result to the customer in front of you. */
+function askLinkOdoo(lead) {
+  const phone = lead.phone_raw || lead.phone || "";
+  const linkedId = lead.odoo && lead.odoo.id;
+  let cands = [];
+  Modal.open({
+    title: "ربط العميل بعميل في Odoo", wide: true,
+    html: `<p class="muted">ابحث في Odoo باسم آخر أو رقم آخر، ثم اضغط «ربط» على العميل الصحيح. يُربط بصف <b>${esc(lead.company_name)}</b> في Google Sheet بدل إنشاء عميل مكرر.</p>
+      <form class="row" id="lk-form" style="gap:8px;margin-bottom:10px"><input type="text" id="lk-q" value="${esc(lead.company_name)}" placeholder="اسم الشركة أو جهة الاتصال أو رقم الجوال" style="flex:1;min-width:200px">
+        <button class="btn primary" type="submit">بحث في Odoo</button></form>
+      ${phone ? `<label class="check"><input type="checkbox" id="lk-phone" checked> أضف رقم الشيت <span class="ltr">${esc(phone)}</span> إلى العميل في Odoo (في خانة Mobile أو Phone الفارغة) حتى يتطابق تلقائيًا في المرات القادمة</label>` : ""}
+      <div id="lk-results" style="margin-top:10px"></div>`,
+    buttons: [{ label: "إغلاق" }],
+    onKey: digitPicker,
+    onOpen: (m) => {
+      const run = async () => {
+        const q = $("#lk-q", m).value.trim();
+        const box = $("#lk-results", m);
+        if (q.length < 2) { box.innerHTML = '<div class="alert warn">اكتب اسمًا أو رقمًا (حرفان على الأقل).</div>'; return; }
+        box.innerHTML = '<div class="alert info"><span class="spinner"></span> جاري البحث في Odoo…</div>';
+        try { cands = (await api("POST", "/api/manual/search", { query: q })).candidates || []; }
+        catch (e) { box.innerHTML = `<div class="alert error">${esc(e.message)}</div>`; return; }
+        box.innerHTML = cands.length
+          ? `<p class="small muted">${cands.length} نتيجة · اضغط رقم الصف <kbd>1</kbd>…<kbd>9</kbd> للربط.</p>${candidateTable(cands, "ربط")}`
+          : '<div class="alert warn">لا توجد نتائج. جرّب جزءًا من الاسم، أو اسم جهة الاتصال، أو رقمًا آخر.</div>';
+        $$("button[data-i]", box).forEach((b) => {
+          const c = cands[+b.dataset.i];
+          if (linkedId && c.id === linkedId) { b.disabled = true; b.textContent = "مربوط حاليًا"; return; }
+          b.onclick = () => withBusy(b, async () => {
+            const body = { odoo_id: c.id ?? null, ui_index: c.ui_index ?? null, ui_query: c.ui_query || "",
+                           add_phone: !!($("#lk-phone", m) && $("#lk-phone", m).checked) };
+            try {
+              const payload = await api("POST", `/api/lead/${lead.fingerprint}/link`, body);
+              Modal.close();
+              render(payload);
+              toast(`تم ربط العميل بـ«${c.company_name || c.name}» في Odoo`, "success", 5000);
+              (payload.warnings || []).forEach((w) => toast(w, "warn", 9000));  // notices: shown by render()
+            } catch (e) { handleOdooError(e, () => askLinkOdoo(lead)); }
+          });
+        });
+      };
+      $("#lk-form", m).onsubmit = (ev) => { ev.preventDefault(); run(); };
+      const input = $("#lk-q", m); input.focus(); input.select();
+      run();
+    },
   });
 }
 
@@ -888,8 +1445,8 @@ function askCreateLead(lead) {
       <label class="field"><span>اسم الشركة *</span><input type="text" id="new-company" maxlength="200" value="${esc(lead.company_name)}"></label>
       <label class="field"><span>رقم الجوال *</span><input type="text" inputmode="tel" id="new-phone" class="ltr" maxlength="40" value="${esc(lead.phone)}"></label>
       <label class="field"><span>اسم الشخص المسؤول لدى العميل (اختياري)</span><input type="text" id="new-contact" maxlength="120"></label>
-      <label class="field"><span>المصدر (Source) — من Google Sheet</span><input type="text" id="new-source" maxlength="200" value="${esc(lead.sheet_source)}" placeholder="مثال: Meta || Leads"></label>
-      <div class="small muted" style="margin-top:-6px">يُربط بمصدر موجود في Odoo بنفس الاسم أو حسب Source Mapping في الإعدادات.</div>
+      <label class="field"><span>المصدر (UTM Source) — من Google Sheet</span><input type="text" id="new-source" maxlength="200" value="${esc(lead.sheet_source)}" placeholder="مثال: Meta || Leads"></label>
+      <div class="small muted" style="margin-top:-6px">يُكتب في UTM Source بمصدر موجود في Odoo بنفس الاسم أو حسب Source Mapping في الإعدادات.</div>
       <div id="new-msg"></div>`,
     buttons: [
       { label: dry ? "معاينة الإضافة (Dry Run)" : "إضافة إلى Odoo", cls: "primary", onClick: (btn) => withBusy(btn, () => submitCreateLead(lead, false)) },
@@ -921,7 +1478,7 @@ async function submitCreateLead(lead, force) {
       <div class="kv" style="margin-top:8px"><div class="k">Name</div><div>${orDash(v.name)}</div>
       <div class="k">Company</div><div>${orDash(v.partner_name)}</div><div class="k">Phone</div><div class="ltr">${orDash(v.phone)}</div>
       <div class="k">Contact</div><div>${orDash(v.contact_name)}</div><div class="k">Type</div><div>${orDash(v.type)}</div>
-      <div class="k">Source</div><div>${orDash(v.source_name)}</div><div class="k">Medium</div><div>${orDash(v.medium_name)}</div></div></div>`;
+      <div class="k">UTM Source</div><div>${orDash(v.source_name)}</div><div class="k">Medium</div><div>${orDash(v.medium_name)}</div></div></div>`;
     return;
   }
   if (cr.status === "created") {
@@ -1123,10 +1680,15 @@ async function openResultPanel(prev = null) {
       ${prev.note ? `<div class="small" style="margin-top:4px">الملاحظة السابقة: ${esc(prev.note)}</div>` : ""}
       <div class="small muted" style="margin-top:4px">اختر النتيجة الجديدة واكتب ملاحظة؛ سيتم إضافة Log Note جديد في Odoo وتحديث الصف في Google Sheet مع الحفاظ على الملاحظات القديمة.</div></div>` : ""}
     <div class="result-buttons">${S.statuses.map((s, i) => `<button type="button" class="result-btn" data-code="${s.code}">${i < 9 ? `<span class="num">${i + 1}</span>` : ""}${esc(s.label)}</button>`).join("")}</div>
+    <div class="more-status hidden" id="r-more"><div class="small muted" style="margin-bottom:6px">حالات أخرى من قائمة «حالة المتابعة» في الـSheet:</div>
+      <div class="more-chips" id="r-more-chips"></div></div>
     <div style="margin-top:16px">
       <label class="field"><span class="note-head">ملاحظة حرة ${Dictation.supported() ? `<button type="button" class="btn sm mic" id="r-mic" title="إملاء الملاحظة بالصوت (M)">${MIC_ICON}<span>إملاء بالصوت</span></button>`
         : S.remote ? '<span class="small muted">للإملاء: اضغط ميكروفون لوحة مفاتيح الجوال 🎤</span>' : ""}</span>
         <textarea id="r-note" placeholder="مثال: العميل مهتم بنظام رصد التواجد ويرغب في عرض سعر."></textarea></label>
+      ${(S.settings.quick_notes || []).length ? `<div class="quick-notes" id="r-quick" aria-label="ملاحظات جاهزة">${S.settings.quick_notes.map((q, i) =>
+        `<button type="button" class="qn" data-q="${i}" title="إضافة للملاحظة">+ ${esc(q)}</button>`).join("")}</div>` : ""}
+      <label class="check fu-toggle"><input type="checkbox" id="r-fu"> 📅 <b>جدولة متابعة لاحقة</b> <span class="small muted">— مع أي نتيجة: Activity في Odoo + تذكير في الـAgent يوم الموعد</span></label>
       <div id="r-followup" class="form-grid hidden">
         <label class="field"><span>تاريخ المتابعة</span><input type="date" id="r-fdate"></label>
         <label class="field"><span>الوقت</span><input type="time" id="r-ftime"></label>
@@ -1136,7 +1698,7 @@ async function openResultPanel(prev = null) {
       <div id="r-reason" class="hidden"><label class="field"><span>سبب عدم الاشتراك (اختياري)</span>
         <input type="text" id="r-reason-in" list="reason-list"><datalist id="reason-list"></datalist></label></div>
       ${ctx.manual ? "" : `<label class="field"><span>مصدر العميل في Google Sheet</span><select id="r-source"><option value="">— بدون تغيير —</option></select></label>
-      ${src.odoo_value && !src.mapped ? `<div class="alert warn"><b>المصدر غير مربوط:</b> Odoo = «${esc(src.odoo_value)}». اختر القيمة المناسبة من قائمة Sheet.
+      ${src.odoo_value && !src.mapped ? `<div class="alert warn"><b>المصدر غير مربوط:</b> UTM Source في Odoo = «${esc(src.odoo_value)}». اختر القيمة المناسبة من قائمة Sheet.
         <label class="check" style="display:flex;margin-top:8px"><input type="checkbox" id="r-save-map" checked> حفظ هذا الربط للاستخدام مستقبلًا</label></div>` : ""}`}
       ${ctx.manual ? "" : `<div class="field"><span class="small"><b>هل تم التسجيل بالنسخة التجريبية؟</b>
         <span class="muted">(الحالية في الـSheet: ${esc(ctx.trialCurrent || "فارغة")})</span></span>
@@ -1144,6 +1706,7 @@ async function openResultPanel(prev = null) {
       <div class="row" style="margin:6px 0 12px">
         <label class="check"><input type="checkbox" id="r-sheet" ${ctx.manual ? "disabled" : "checked"}> تحديث Google Sheet</label>
         <label class="check"><input type="checkbox" id="r-odoo" ${ctx.odooId ? "checked" : "disabled"}> إضافة Log Note في Odoo</label>
+        ${ctx.odooId && Object.keys(S.settings.odoo_stage_by_result || {}).length ? '<label class="check"><input type="checkbox" id="r-stage" checked> تغيير المرحلة في Odoo حسب الربط</label>' : ""}
       </div>
       ${ctx.manual ? '<div class="alert info small">وضع يدوي: العميل غير مربوط بصف مؤكد في Google Sheet، لذلك لن يتم تحديث Sheet.</div>' : ""}
       <div id="r-summary" class="write-summary"></div>
@@ -1155,9 +1718,12 @@ async function openResultPanel(prev = null) {
       </div>
     </div>`;
   $$(".result-btn", card).forEach((b) => b.onclick = () => selectResult(b.dataset.code));
-  ["#r-sheet", "#r-odoo"].forEach((sel) => { $(sel).onchange = updateWriteSummary; });
+  ["#r-sheet", "#r-odoo", "#r-stage"].forEach((sel) => { if ($(sel)) $(sel).onchange = updateWriteSummary; });
+  $$("#r-quick .qn").forEach((b) => b.onclick = () => addQuickNote(S.settings.quick_notes[+b.dataset.q], b));
   updateWriteSummary();
   $("#r-cancel").onclick = () => { Dictation.stop(); card.classList.add("hidden"); };
+  $("#r-fu").onchange = (ev) => setFollowup(ev.target.checked);
+  ["#r-fdate", "#r-ftime"].forEach((sel) => { $(sel).onchange = updateWriteSummary; });
   if ($("#r-mic")) $("#r-mic").onclick = () => Dictation.toggle($("#r-note"), $("#r-mic"));
   $("#r-save").onclick = (ev) => saveResult(ev.currentTarget, false);
   $("#r-preview").onclick = (ev) => saveResult(ev.currentTarget, true);
@@ -1186,14 +1752,43 @@ async function openResultPanel(prev = null) {
       updateWriteSummary();
     });
   }
-  if (prev && S.statuses.some((x) => x.code === prev.result_code)) {
+  // Every other value of the sheet's follow-up dropdown, written to the sheet as-is ("S:<value>").
+  const statusOpts = await loadOptions("followup_status");
+  S.followupOptions = statusOpts;
+  updateWriteSummary();
+  const mainValues = new Set(S.statuses.map((x) => (x.sheet_value || "").trim()));
+  const extra = statusOpts.filter((v) => v && !mainValues.has(v.trim()));
+  if (extra.length) {
+    $("#r-more").classList.remove("hidden");
+    $("#r-more-chips").innerHTML = extra.map((v) => `<button type="button" class="result-btn mini" data-code="S:${esc(v)}">${esc(v)}</button>`).join("");
+    $$("#r-more-chips .result-btn").forEach((b) => b.onclick = () => selectResult(b.dataset.code));
+  }
+  if (prev && (S.statuses.some((x) => x.code === prev.result_code) || (prev.result_code || "").startsWith("S:"))) {
     selectResult(prev.result_code);
-    if (prev.followup_date) { $("#r-fdate").value = prev.followup_date; $("#r-ftime").value = prev.followup_time || "10:00"; }
+    if (prev.followup_date) { $("#r-fdate").value = prev.followup_date; $("#r-ftime").value = prev.followup_time || "10:00"; setFollowup(true); }
     if (prev.not_subscribed_reason) $("#r-reason-in").value = prev.not_subscribed_reason;
     if (prev.subscription_expiry) $("#r-exp").value = prev.subscription_expiry;
   }
   const reasons = await loadOptions("not_subscribed_reason");
   $("#reason-list").innerHTML = reasons.map((r) => `<option value="${esc(r)}">`).join("");
+}
+
+/** Append a ready phrase to the note (one line, joined with " - "). */
+function addQuickNote(text, btn) {
+  const ta = $("#r-note");
+  if (!ta || !text) return;
+  const cur = ta.value.trim();
+  if (cur.split(" - ").includes(text)) return;
+  ta.value = cur ? `${cur} - ${text}` : text;
+  if (btn) btn.classList.add("used");
+  ta.dispatchEvent(new Event("input"));
+}
+
+/** Odoo stage the selected result moves the lead to ("" = none). */
+function stageFor(code) {
+  const box = $("#r-stage");
+  if (!box || !box.checked || !code) return "";
+  return (S.settings.odoo_stage_by_result || {})[code] || "";
 }
 
 /** Live "what will be written" box, so it is clear before saving what Odoo and the sheet receive. */
@@ -1202,7 +1797,8 @@ function updateWriteSummary() {
   if (!box || !S.result.ctx) return;
   const ctx = S.result.ctx;
   const dry = !!(S.settings && S.settings.dry_run);
-  const st = S.statuses.find((x) => x.code === S.result.code);
+  const code = S.result.code || "";
+  const st = S.statuses.find((x) => x.code === code) || (code.startsWith("S:") ? { sheet_value: code.slice(2) } : null);
   const odooOn = $("#r-odoo") && $("#r-odoo").checked && !!ctx.odooId;
   const sheetOn = $("#r-sheet") && $("#r-sheet").checked && !ctx.manual;
   const srcSel = $("#r-source");
@@ -1211,13 +1807,16 @@ function updateWriteSummary() {
   if (srcSel) srcSel.classList.toggle("needs-choice", sheetOn && !src && !!srcInfo.odoo_value);
   const rows = [];
   rows.push(`<li><span class="sys">Odoo</span>${odooOn
-    ? `<span class="ok">✓ Log Note في Chatter</span>${S.result.code === "FOLLOW_UP" ? ' <span class="ok">+ Activity</span>' : ""}`
+    ? `<span class="ok">✓ Log Note في Chatter</span>${followupOn() ? ` <span class="ok">+ Activity يوم <span class="ltr">${esc($("#r-fdate").value || "؟")}${$("#r-ftime").value ? " " + esc($("#r-ftime").value) : ""}</span></span>` : ""}`
     : `<span class="no">لن تتم إضافة Log Note${ctx.odooId ? "" : " (العميل غير مربوط بـOdoo)"}</span>`}</li>`);
+  if (stageFor(code)) rows.push(`<li><span class="sys">مرحلة Odoo</span><span class="ok">← ${esc(stageFor(code))}</span></li>`);
   if (sheetOn) {
-    rows.push(`<li><span class="sys">حالة المتابعة</span>${st ? `<span class="ok">← ${esc(st.sheet_value || "(غير مربوطة – راجع Status Mapping)")}</span>` : '<span class="warn-t">اختر النتيجة أولًا</span>'}</li>`);
+    const fuOnly = S.result.code === "FOLLOW_UP" && !(st && st.sheet_value && (S.followupOptions || []).includes(st.sheet_value));
+    rows.push(`<li><span class="sys">حالة المتابعة</span>${fuOnly ? '<span class="ok">بدون تغيير (متابعة فقط)</span>'
+      : st ? `<span class="ok">← ${esc(st.sheet_value || "(غير مربوطة – راجع Status Mapping)")}</span>` : '<span class="warn-t">اختر النتيجة أولًا</span>'}</li>`);
     rows.push(`<li><span class="sys">مصدر العميل</span>${src
-      ? `<span class="ok">← ${esc(src)}</span>${srcInfo.auto && src === srcInfo.sheet_value ? ' <span class="badge green">مطابق لـOdoo تلقائيًا</span>' : ""}`
-      : `<span class="warn-t">بدون تغيير${srcInfo.odoo_value ? ` — Odoo = «${esc(srcInfo.odoo_value)}»، اختر القيمة المقابلة من القائمة لتحديثه` : ""}</span>`}</li>`);
+      ? `<span class="ok">← ${esc(src)}</span>${srcInfo.mapped && src === srcInfo.sheet_value ? ` <span class="badge green">من UTM Source${srcInfo.auto ? " (مطابق تلقائيًا)" : ""}</span>` : ""}`
+      : `<span class="warn-t">بدون تغيير${srcInfo.odoo_value ? ` — UTM Source = «${esc(srcInfo.odoo_value)}»، اختر القيمة المقابلة من القائمة لتحديثه` : ""}</span>`}</li>`);
     if (S.result.trial) rows.push(`<li><span class="sys">النسخة التجريبية</span><span class="ok">← ${esc(S.result.trial)}</span></li>`);
     rows.push('<li><span class="sys">الملاحظات</span><span class="ok">← تُضاف ملاحظة جديدة مع الحفاظ على القديمة</span></li>');
   } else {
@@ -1235,15 +1834,25 @@ function selectResult(code) {
   S.result.code = code;
   setTimeout(updateWriteSummary, 0);
   $$(".result-btn").forEach((b) => b.classList.toggle("selected", b.dataset.code === code));
-  $("#r-followup").classList.toggle("hidden", code !== "FOLLOW_UP");
   $("#r-expiry").classList.toggle("hidden", code !== "SUBSCRIBED");
   $("#r-reason").classList.toggle("hidden", code !== "NOT_INTERESTED");
-  if (code === "FOLLOW_UP" && !$("#r-fdate").value) {
+  if (code === "FOLLOW_UP") setFollowup(true);
+}
+
+/** «جدولة متابعة لاحقة»: shows the date / time / note fields (tomorrow 10:00 by default). */
+function setFollowup(on) {
+  const box = $("#r-fu");
+  if (!box) return;
+  box.checked = on;
+  $("#r-followup").classList.toggle("hidden", !on);
+  if (on && !$("#r-fdate").value) {
     const d = new Date(Date.now() + 86400000);
-    $("#r-fdate").value = d.toISOString().slice(0, 10);
+    $("#r-fdate").value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     $("#r-ftime").value = "10:00";
   }
+  setTimeout(updateWriteSummary, 0);
 }
+const followupOn = () => !!($("#r-fu") && $("#r-fu").checked);
 
 function buildResultBody(previewOnly) {
   const ctx = S.result.ctx;
@@ -1259,10 +1868,11 @@ function buildResultBody(previewOnly) {
     not_subscribed_reason: S.result.code === "NOT_INTERESTED" ? $("#r-reason-in").value : "",
     trial_registered: ctx.manual ? "" : (S.result.trial || ""),
     subscription_expiry: S.result.code === "SUBSCRIBED" ? $("#r-exp").value : "",
-    followup_date: S.result.code === "FOLLOW_UP" ? $("#r-fdate").value : "",
-    followup_time: S.result.code === "FOLLOW_UP" ? $("#r-ftime").value : "",
-    followup_note: S.result.code === "FOLLOW_UP" ? $("#r-fnote").value : "",
-    update_sheet: $("#r-sheet").checked, add_odoo_note: $("#r-odoo").checked,
+    followup_date: followupOn() ? $("#r-fdate").value : "",
+    followup_time: followupOn() ? $("#r-ftime").value : "",
+    followup_note: followupOn() ? $("#r-fnote").value : "",
+    schedule_followup: followupOn(),
+    update_sheet: $("#r-sheet").checked, add_odoo_note: $("#r-odoo").checked, update_stage: !!($("#r-stage") && $("#r-stage").checked),
     call_started_at: S.call.startedAt ? S.call.startedAt.toISOString() : null,
     call_ended_at: S.call.startedAt ? (S.call.endedAt || new Date()).toISOString() : null,
     manual_company: ctx.manual ? ctx.company || "" : "", manual_phone: ctx.manual ? ctx.phone || "" : "",
@@ -1304,6 +1914,7 @@ function showPreview(res, title, onClose, offerRealSave = false) {
     ${p.sheet_error ? `<div class="alert error">${esc(p.sheet_error)}</div>` : ""}
     ${sheet ? `<div class="table-wrap"><table class="table"><thead><tr><th>الحقل</th><th>القيمة الحالية</th><th>القيمة الجديدة</th></tr></thead><tbody>${sheet}</tbody></table></div>` : (p.sheet_error ? "" : '<div class="muted">لا تغييرات على Google Sheet.</div>')}
     <h3 style="margin-top:16px">Odoo Note</h3>${p.odoo_note ? `<div class="info note-box">${esc(p.odoo_note)}</div>` : '<div class="muted">لن تتم إضافة ملاحظة.</div>'}
+    ${p.odoo_stage ? `<h3 style="margin-top:16px">مرحلة Odoo</h3><div class="info">${esc(p.odoo_stage.message || p.odoo_stage.stage)}</div>` : ""}
     ${p.activity ? `<h3 style="margin-top:16px">Odoo Activity</h3><div class="info">${esc(p.activity.date_deadline)} — ${esc(p.activity.summary)}<div class="small muted">${esc(p.activity.note || "")}</div></div>` : ""}
     ${(res.warnings || []).map((w) => `<div class="alert warn" style="margin-top:10px">${esc(w)}</div>`).join("")}`;
   const buttons = [{ label: onClose ? "متابعة بدون حفظ" : "إغلاق", cls: offerRealSave ? "" : "primary", onClick: () => { Modal.close(); if (onClose) onClose(); } }];
@@ -1332,11 +1943,13 @@ function outcomeLine(res) {
   const errs = (res.errors || []).map((e) => `<div class="small" style="color:var(--danger)">${esc(e)}</div>`).join("");
   return `<div class="row small" style="gap:6px;margin-top:6px">${stepBadge("Odoo Log Note", res.odoo_note_status)}
     ${res.odoo_activity_status && res.odoo_activity_status !== "skipped" ? stepBadge("Activity", res.odoo_activity_status) : ""}
+    ${res.preview && res.preview.odoo_stage ? `<span title="${esc(res.preview.odoo_stage.message || "")}">${stepBadge(`المرحلة → ${esc(res.preview.odoo_stage.stage)}`, res.preview.odoo_stage.status)}</span>` : ""}
     ${stepBadge("Google Sheet", res.sheet_status)}</div>${errs}`;
 }
 
 function afterSave(res) {
   stopCall();
+  api("GET", "/api/stats").then((st) => { renderStats(st); renderBanner(st); }).catch(() => {});
   S.call = { startedAt: null, endedAt: null, timer: null };
   $("#result-card").classList.add("hidden");
   if (S.manual) { S.manual = null; loadCurrent(); return; }
@@ -1414,13 +2027,14 @@ function renderManual(o, warnings) {
     <div class="lead-body">
     ${warnings.map((w) => `<div class="alert warn">${esc(w)}</div>`).join("")}
     <div class="info-grid">
-      <div class="info"><div class="k">Source</div><div class="v">${orDash(o.source)}</div></div>
-      <div class="info"><div class="k">Medium</div><div class="v">${orDash(o.medium)}</div></div>
-      <div class="info"><div class="k">Campaign</div><div class="v">${orDash(o.campaign)}</div></div>
+      <div class="info"><div class="k">UTM Source</div><div class="v">${orDash(o.utm_source)}</div></div>
+      <div class="info"><div class="k">Medium (نوع النظام)</div><div class="v">${orDash(o.utm_medium || o.medium)}</div></div>
+      <div class="info"><div class="k">UTM Campaign</div><div class="v">${orDash(o.utm_campaign || o.campaign)}</div></div>
       <div class="info wide"><div class="k">آخر ملاحظة في Odoo Chatter</div><div class="v note-box">${orDash(latestOdooNote(o))}</div></div>
     </div><div id="lead-msg"></div></div>
     <div class="action-bar">
       <button class="btn call" id="btn-call">${PHONE_ICON} اتصال الآن <kbd>C</kbd></button>
+      <button class="btn quote" id="btn-quote">${ICON.quote} إرسال عرض السعر <kbd>Q</kbd></button>
       <button class="btn" id="btn-result">${ICON.result} تسجيل النتيجة <kbd>R</kbd></button>
       <span class="spacer"></span>
       <button class="btn ghost" id="btn-exit-manual">العودة لقائمة العمل</button>
@@ -1431,5 +2045,6 @@ function renderManual(o, warnings) {
   $("#btn-copy").onclick = copyPhone;
   $("#btn-call").onclick = (ev) => startCall(ev.currentTarget);
   $("#btn-result").onclick = () => openResultPanel();
+  $("#btn-quote").onclick = (ev) => withBusy(ev.currentTarget, () => askQuote({ manualOdoo: o }));
   $("#btn-exit-manual").onclick = () => { stopCall(); loadCurrent(); };
 }

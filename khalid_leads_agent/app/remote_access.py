@@ -27,6 +27,12 @@ LOCK_SECONDS = 600
 TAILSCALE_NETS = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
 PUBLIC_PATHS = ("/login", "/static/", "/favicon.ico")
 LOCAL_ONLY_PATHS = ("/api/admin/shutdown",)
+# Never from the public link (Tailscale Funnel): stopping the agent, changing the sign-in, Google keys.
+PUBLIC_BLOCKED_PATHS = LOCAL_ONLY_PATHS + ("/api/auth/password", "/api/auth/disable", "/api/auth/sign-out-all",
+                                           "/api/google/upload", "/api/google/connect", "/api/google/disconnect")
+FUNNEL_HEADER = "tailscale-funnel-request"
+# Open on the PC even when a sign-in password is set: 03_stop_agent.bat and run.py use them.
+LOCAL_OPEN_PATHS = ("/api/admin/shutdown", "/api/version")
 
 
 def tailscale_ips() -> list[str]:
@@ -42,6 +48,21 @@ def tailscale_ips() -> list[str]:
 
 def valid_pin(pin: str) -> bool:
     return pin.isdigit() and len(pin) >= 6
+
+
+def is_public_link(client: str | None, hostname: str | None, headers) -> bool:
+    """A request that came in through Tailscale Funnel: it reaches the agent from the PC itself (127.0.0.1),
+    but for a *.ts.net name or with the header Funnel adds. It is somebody on the internet, not the PC."""
+    if not is_loopback(client):
+        return False
+    host = (hostname or "").lower().rstrip(".")
+    return host.endswith(".ts.net") or FUNNEL_HEADER in headers
+
+
+def public_client_id(headers) -> str:
+    """Who is behind the public link, for the wrong-password lock (never an address that reads as the PC)."""
+    fwd = (headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    return f"public:{fwd or 'unknown'}"
 
 
 def is_loopback(host: str | None) -> bool:
@@ -85,7 +106,7 @@ class RemoteAccess:
         return hmac.new(self._secret, b"kla-remote|" + self.pin.encode(), hashlib.sha256).hexdigest()
 
     def authenticated(self, cookie: str | None) -> bool:
-        return bool(cookie) and hmac.compare_digest(cookie, self.token())
+        return valid_pin(self.pin) and bool(cookie) and hmac.compare_digest(cookie, self.token())
 
     def locked_for(self, client: str) -> int:
         """Seconds this device must wait before trying again (0 = may try)."""
@@ -97,7 +118,7 @@ class RemoteAccess:
         return 0
 
     def check_pin(self, client: str, pin: str) -> bool:
-        if hmac.compare_digest(pin.strip().encode(), self.pin.encode()):
+        if valid_pin(self.pin) and hmac.compare_digest(pin.strip().encode(), self.pin.encode()):
             self._failures.pop(client, None)
             return True
         self._failures.setdefault(client, []).append(time.time())
