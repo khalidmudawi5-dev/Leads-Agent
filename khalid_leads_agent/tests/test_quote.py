@@ -227,3 +227,16 @@ def test_blank_bank_fields_saved_by_2_10_0_are_filled_once(env, sheet, odoo):
     c.settings.seed()
     c.settings.invalidate()
     assert c.settings.get().quote_bank_iban == ""  # only once: clearing it later is respected
+
+
+def test_message_carries_the_bank_block_for_copying(container):
+    lead = prepare(container)
+    o = container.quotes.options(lead["fingerprint"])
+    assert o["bank_lines"][0] == "بيانات التحويل:" and "الآيبان (IBAN): SA6780000599608014544776" in o["bank_lines"]
+    res = asyncio.run(container.quotes.send(lead["fingerprint"], send_body(idempotency_key="quote-bank-0001")))
+    text = unquote(res["url"].split("text=", 1)[1])
+    assert "البنك: مصرف الراجحي" in text and "رقم الحساب: 599000010006084544776" in text
+    assert "SA6780000599608014544776" in text
+    container.settings.update({k: "" for k in ("quote_bank_name", "quote_bank_account_name",
+                                               "quote_bank_account_no", "quote_bank_iban")})
+    assert "بيانات التحويل" not in qs.share_text(send_body(), container.settings.get())

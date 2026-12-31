@@ -216,6 +216,14 @@ def render_quote_html(q: QuoteIn, s: AppSettings, *, print_bar: bool = True, tod
 
 
 # --------------------------------------------------------------- messages (DS _quote_share_text)
+def bank_lines(s: AppSettings) -> list[str]:
+    """Bank block for the WhatsApp / e-mail text, so the customer can copy the IBAN from the chat."""
+    rows = [("البنك", s.quote_bank_name), ("اسم الحساب", s.quote_bank_account_name),
+            ("رقم الحساب", s.quote_bank_account_no), ("الآيبان (IBAN)", s.quote_bank_iban)]
+    rows = [(k, v.strip()) for k, v in rows if v and v.strip()]
+    return ["بيانات التحويل:", *[f"{k}: {v}" for k, v in rows]] if rows else []
+
+
 def share_text(q: QuoteIn, s: AppSettings) -> str:
     n = compute(q)
     greet = q.contact_name or q.company_name
@@ -226,8 +234,11 @@ def share_text(q: QuoteIn, s: AppSettings) -> str:
         f"المدة: {duration_text(q.billing_cycle, q.period_count)}" + (
             f" + {months_text(q.bonus_months)} مجانًا" if q.bonus_months else ""),
         f"الإجمالي: {fmt_money(n['total'])} ر.س شامل الضريبة.",
-        "", "نسعد بخدمتكم،", s.quote_company_name or s.agent_owner,
     ]
+    bank = bank_lines(s)
+    if bank:
+        lines += ["", *bank]
+    lines += ["", "نسعد بخدمتكم،", s.quote_company_name or s.agent_owner]
     return "\n".join(lines)
 
 
@@ -298,7 +309,7 @@ class QuoteService:
                 "valid_until": (today + timedelta(days=s.quote_validity_days)).isoformat(), "notes": "",
             },
             "numbers": numbers, "packages": PACKAGES, "billing_cycles": BILLING_CYCLES,
-            "product": s.quote_product, "dry_run": s.dry_run, "company_missing": missing,
+            "product": s.quote_product, "dry_run": s.dry_run, "company_missing": missing, "bank_lines": bank_lines(s),
         }
 
     def calculate(self, q: QuoteIn) -> dict:

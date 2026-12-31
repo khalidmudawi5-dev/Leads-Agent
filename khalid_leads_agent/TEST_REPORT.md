@@ -1,5 +1,11 @@
 # Test Report — Khalid Leads Agent 1.2.0
 
+## Update 2.10.2 (2026-12-31): bank details in the WhatsApp / e-mail text
+
+**Result:** ✅ **233 passed, 20 skipped**.
+
+- The quotation message carries «بيانات التحويل» (bank, account name, account no., IBAN) as plain text, so the customer copies the IBAN straight from the chat. Lines left empty in Settings are left out. Test: `test_message_carries_the_bank_block_for_copying`. Checked in Chromium; 0 JS errors.
+
 ## Update 2.10.1 (2026-12-31): company and bank block of the quotation from DS
 
 **Result:** ✅ **232 passed, 20 skipped**.

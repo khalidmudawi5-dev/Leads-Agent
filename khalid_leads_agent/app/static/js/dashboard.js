@@ -845,13 +845,13 @@ function bindQuote(m, lead, o, keys) {
     g("q-total-wrap").classList.toggle("manual", mode === "manual");
     if (!msgEdited) g("q-message").value = shareText(t);
   }
-  // Same text as DS _quote_share_text (+ employees and duration).
+  // Same text as DS _quote_share_text (+ employees, duration and the bank block so the IBAN can be copied from the chat).
   function shareText(t) {
     const greet = g("q-contact").value.trim() || g("q-company").value.trim();
     const n = Math.max(1, qNum(periods)), b = Math.max(0, Math.floor(qNum(bonus)));
     return [`السلام عليكم ${greet}،`, "", `يسعدنا مشاركتكم عرض سعر نظام ${o.product || "رصد التواجد"}.`,
       `عدد الموظفين: ${qFmt(Math.max(1, qNum(emp)))}`, `المدة: ${qDuration(annual(), n)}${b ? " + " + qMonths(b) + " مجانًا" : ""}`,
-      `الإجمالي: ${qFmt(t)} ر.س شامل الضريبة.`, "", "نسعد بخدمتكم،", (S.settings && S.settings.quote_company_name) || (S.settings && S.settings.agent_owner) || ""].join("\n");
+      `الإجمالي: ${qFmt(t)} ر.س شامل الضريبة.`, ...((o.bank_lines || []).length ? ["", ...o.bank_lines] : []), "", "نسعد بخدمتكم،", (S.settings && S.settings.quote_company_name) || (S.settings && S.settings.agent_owner) || ""].join("\n");
   }
   function body() {
     return {
